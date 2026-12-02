@@ -54,11 +54,16 @@ class StoreQdnRequest extends FormRequest
             'lot_id' => [$isOthers ? 'nullable' : 'required', 'string', 'max:100'],
             'lot_qty' => [$isOthers ? 'nullable' : 'required', 'integer', 'min:1'],
             'device_name' => [$isOthers ? 'nullable' : 'required', 'string', 'max:150'],
-            // A machine id from machine_list, or "NA" for the N/A option.
+            // A machine id from machine_list, "NT-<id>" from
+            // machine_non_tnr_list, or "NA" for the N/A option.
             'machine_id' => [
                 $isOthers ? 'nullable' : 'required',
                 function ($attribute, $value, $fail) {
-                    if ($value !== self::MACHINE_NA && !ctype_digit((string) $value)) {
+                    if ($value === self::MACHINE_NA || ctype_digit((string) $value)) {
+                        return;
+                    }
+                    $nonTnrId = \App\Models\MachineNonTnr::idFromValue($value);
+                    if ($nonTnrId === null || !\App\Models\MachineNonTnr::whereKey($nonTnrId)->exists()) {
                         $fail('Select a machine or N/A.');
                     }
                 },

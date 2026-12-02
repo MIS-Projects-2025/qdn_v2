@@ -282,7 +282,7 @@ export default function RecordsIndex({ qdns, filters, filterOptions }) {
                                     onSort={sortBy}
                                 />
                             ))}
-                            <th>Package</th>
+                            <th>Package Type</th>
                             <th>Machine No</th>
                             <th>Failure Mode</th>
                             <th>Issued By</th>
@@ -292,7 +292,7 @@ export default function RecordsIndex({ qdns, filters, filterOptions }) {
                     <tbody>
                         {qdns.data.length === 0 && (
                             <tr>
-                                <td colSpan={13}>
+                                <td colSpan={14}>
                                     No QDN records match these filters.
                                 </td>
                             </tr>

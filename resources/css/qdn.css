@@ -1677,61 +1677,288 @@ button.qdn-pagination-link:hover:not(:disabled):not(.is-active) {
 }
 
 /* PE / EE / QA approval (CrossApproval pages) */
-.qdn-cross-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.qdn-cross-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
-.qdn-cross-chip.is-approved { background: #ecfdf5; color: #059669; }
-.qdn-cross-chip.is-pending { background: #f3f4f6; color: #6b7280; }
-.qdn-cross-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0 0 20px; }
-.qdn-cross-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; background: #fff; }
-.qdn-cross-card.is-approved { border-color: #a7f3d0; background: #f0fdf4; }
-.qdn-cross-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: #374151; }
-.qdn-cross-card.is-approved .qdn-cross-card-head { color: #047857; }
-.qdn-cross-you { margin-left: auto; font-size: 0.7rem; font-weight: 700; color: #1d4ed8; background: #eff6ff; padding: 2px 8px; border-radius: 999px; }
-.qdn-cross-status { font-weight: 700; font-size: 0.95rem; color: #111827; }
-.qdn-cross-card.is-pending .qdn-cross-status { color: #6b7280; font-weight: 600; }
-.qdn-cross-meta { font-size: 0.82rem; color: #4b5563; }
-.qdn-cross-remarks { margin-top: 6px; font-size: 0.82rem; color: #374151; font-style: italic; }
+.qdn-cross-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.qdn-cross-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.qdn-cross-chip.is-approved {
+    background: #ecfdf5;
+    color: #059669;
+}
+.qdn-cross-chip.is-pending {
+    background: #f3f4f6;
+    color: #6b7280;
+}
+.qdn-cross-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin: 0 0 20px;
+}
+.qdn-cross-card {
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 14px;
+    background: #fff;
+}
+.qdn-cross-card.is-approved {
+    border-color: #a7f3d0;
+    background: #f0fdf4;
+}
+.qdn-cross-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    color: #374151;
+}
+.qdn-cross-card.is-approved .qdn-cross-card-head {
+    color: #047857;
+}
+.qdn-cross-you {
+    margin-left: auto;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #1d4ed8;
+    background: #eff6ff;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+.qdn-cross-status {
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: #111827;
+}
+.qdn-cross-card.is-pending .qdn-cross-status {
+    color: #6b7280;
+    font-weight: 600;
+}
+.qdn-cross-meta {
+    font-size: 0.82rem;
+    color: #4b5563;
+}
+.qdn-cross-remarks {
+    margin-top: 6px;
+    font-size: 0.82rem;
+    color: #374151;
+    font-style: italic;
+}
 
 /* QDN photos (Final Visual Inspection / OQA) */
-.qdn-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-.qdn-photo-grid-view { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-.qdn-photo-thumb { position: relative; margin: 0; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; background: #f9fafb; display: block; text-decoration: none; }
-.qdn-photo-thumb img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
-.qdn-photo-view img { aspect-ratio: auto; max-height: 320px; object-fit: contain; background: #fff; }
-.qdn-photo-thumb figcaption { padding: 4px 8px; font-size: 0.75rem; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qdn-photo-remove { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 999px; border: none; background: rgba(17, 24, 39, 0.7); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.qdn-photo-add { border: 2px dashed #cbd5e1; border-radius: 8px; background: #fff; color: #1d4ed8; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
-.qdn-photo-add:hover { background: #eff6ff; border-color: #93c5fd; }
-.qdn-record-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.qdn-photo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
+}
+.qdn-photo-grid-view {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.qdn-photo-thumb {
+    position: relative;
+    margin: 0;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #f9fafb;
+    display: block;
+    text-decoration: none;
+}
+.qdn-photo-thumb img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+}
+.qdn-photo-view img {
+    aspect-ratio: auto;
+    max-height: 320px;
+    object-fit: contain;
+    background: #fff;
+}
+.qdn-photo-thumb figcaption {
+    padding: 4px 8px;
+    font-size: 0.75rem;
+    color: #6b7280;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.qdn-photo-remove {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(17, 24, 39, 0.7);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.qdn-photo-add {
+    border: 2px dashed #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: #1d4ed8;
+    min-height: 120px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.qdn-photo-add:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+}
+.qdn-record-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
 
 @media print {
-    .qdn-photos-section { break-inside: avoid; }
-    .qdn-photo-thumb { break-inside: avoid; }
-    .qdn-photo-view img { max-height: 260px; }
-    .qdn-record-header .qdn-legacy-save-pdf { display: none !important; }
+    .qdn-photos-section {
+        break-inside: avoid;
+    }
+    .qdn-photo-thumb {
+        break-inside: avoid;
+    }
+    .qdn-photo-view img {
+        max-height: 260px;
+    }
+    .qdn-record-header .qdn-legacy-save-pdf {
+        display: none !important;
+    }
 }
 
 /* ---- FVI / OQA list ---- */
-.qdn-fvi-subtitle { margin: -4px 0 12px; font-size: 13px; color: #6b7280; }
-.qdn-fvi-count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: rgba(0,0,0,.08); font-size: 11px; line-height: 18px; text-align: center; }
-.qdn-tab.is-active .qdn-fvi-count { background: rgba(255,255,255,.25); }
-.qdn-fvi-thumb { position: relative; display: block; width: 64px; height: 48px; border-radius: 6px; overflow: hidden; border: 1px solid #e5e7eb; background: #f3f4f6; }
-.qdn-fvi-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.qdn-fvi-thumb-count { position: absolute; right: 2px; bottom: 2px; display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border-radius: 4px; background: rgba(0,0,0,.65); color: #fff; font-size: 10px; line-height: 15px; }
-.qdn-fvi-thumb-empty { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; color: #9ca3af; }
-.qdn-fvi-area { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 17px; letter-spacing: .03em; }
-.qdn-fvi-area-fvi { background: #dbeafe; color: #1d4ed8; }
-.qdn-fvi-area-oqa { background: #ede9fe; color: #6d28d9; }
-.qdn-fvi-area-other { display: none; }
+.qdn-fvi-subtitle {
+    margin: -4px 0 12px;
+    font-size: 13px;
+    color: #6b7280;
+}
+.qdn-fvi-count {
+    display: inline-block;
+    min-width: 20px;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.08);
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+}
+.qdn-tab.is-active .qdn-fvi-count {
+    background: rgba(255, 255, 255, 0.25);
+}
+.qdn-fvi-thumb {
+    position: relative;
+    display: block;
+    width: 64px;
+    height: 48px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid #e5e7eb;
+    background: #f3f4f6;
+}
+.qdn-fvi-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.qdn-fvi-thumb-count {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    font-size: 10px;
+    line-height: 15px;
+}
+.qdn-fvi-thumb-empty {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    color: #9ca3af;
+}
+.qdn-fvi-area {
+    display: inline-block;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 17px;
+    letter-spacing: 0.03em;
+}
+.qdn-fvi-area-fvi {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+.qdn-fvi-area-oqa {
+    background: #ede9fe;
+    color: #6d28d9;
+}
+.qdn-fvi-area-other {
+    display: none;
+}
 
-.qdn-field-hint { margin-top: 4px; font-size: 12px; color: #6b7280; }
-.qdn-form-heading { margin: 12px 0 0; padding-top: 16px; border-top: 1px solid #e5e7eb; font-size: 1.1rem; font-weight: 700; }
+.qdn-field-hint {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #6b7280;
+}
+.qdn-form-heading {
+    margin: 12px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid #e5e7eb;
+    font-size: 1.1rem;
+    font-weight: 700;
+}
 
 /* Read-only (disabled) checkboxes keep their tick, e.g. Classification. */
-.qdn-checkbox input[type="checkbox"]:disabled { opacity: .75; cursor: default; }
-.qdn-issuance-form .qdn-form-readonly { margin-top: 8px; }
-.qdn-form-readonly + .qdn-form { margin-top: 16px; }
-.qdn-field textarea:disabled { background: #f3f4f6; color: #555; resize: none; }
+.qdn-checkbox input[type="checkbox"]:disabled {
+    opacity: 0.75;
+    cursor: default;
+}
+.qdn-issuance-form .qdn-form-readonly {
+    margin-top: 8px;
+}
+.qdn-form-readonly + .qdn-form {
+    margin-top: 16px;
+}
+.qdn-field textarea:disabled {
+    background: #f3f4f6;
+    color: #555;
+    resize: none;
+}
 
 /* ---- Back link row + "Show menu" sidebar on QDN pages (BackLink.jsx) ---- */
 .qdn-back-row {
@@ -1742,7 +1969,9 @@ button.qdn-pagination-link:hover:not(:disabled):not(.is-active) {
     flex-wrap: wrap;
     margin-bottom: 12px;
 }
-.qdn-back-row .qdn-back-link { margin-bottom: 0; }
+.qdn-back-row .qdn-back-link {
+    margin-bottom: 0;
+}
 
 .qdn-sidebar-toggle {
     display: inline-flex;
@@ -1757,7 +1986,9 @@ button.qdn-pagination-link:hover:not(:disabled):not(.is-active) {
     font-weight: 600;
     cursor: pointer;
 }
-.qdn-sidebar-toggle:hover { background: #f3f4f6; }
+.qdn-sidebar-toggle:hover {
+    background: #f3f4f6;
+}
 
 .qdn-sidebar {
     position: fixed;
@@ -1787,11 +2018,15 @@ button.qdn-pagination-link:hover:not(:disabled):not(.is-active) {
     cursor: pointer;
     color: inherit;
 }
-.qdn-sidebar-backdrop { display: none; }
+.qdn-sidebar-backdrop {
+    display: none;
+}
 
 /* Wide screens: dock on the left and push the page over. */
 @media (min-width: 900px) {
-    body.qdn-sidebar-docked { padding-left: 260px; }
+    body.qdn-sidebar-docked {
+        padding-left: 260px;
+    }
 }
 /* Narrow screens: slide over the page with a backdrop. */
 @media (max-width: 899px) {
@@ -1802,4 +2037,67 @@ button.qdn-pagination-link:hover:not(:disabled):not(.is-active) {
         z-index: 40;
         background: rgba(0, 0, 0, 0.4);
     }
+}
+
+*
+    RCA
+    Cause
+    auto-fit
+    (Rca/Show.jsx AutoFitTextarea)
+    --
+    paste
+    at
+    the
+    END
+    of
+    resources/css/qdn.css
+    */
+    .qdn-field
+    textarea.qdn-autofit {
+    resize: none;
+    overflow: hidden;
+    font-family: inherit;
+    line-height: 1.4;
+    min-height: 0;
+    box-sizing: border-box;
+}
+
+/* A tall Cause would push the other fields down with align-items:end;
+   keep labels lined up at the top instead. Remove stays at the bottom. */
+.qdn-cause-row-fields {
+    align-items: start;
+}
+
+.qdn-cause-row-fields > button {
+    align-self: end;
+}
+
+/* Read-only RCA tables (QdnDetailCard RcaCauseTable: Root Cause of Event /
+   Escape / System Cause). .qdn-table cells are nowrap app-wide, so a long
+   Cause ran on one line and pushed Source of Defect / Responsible off to
+   the right. Fixed column widths; Cause takes the rest and wraps. */
+.qdn-rca-cause-table {
+    table-layout: fixed;
+}
+
+.qdn-rca-cause-table th:nth-child(1) {
+    width: 18%;
+}
+.qdn-rca-cause-table th:nth-child(3) {
+    width: 16%;
+}
+.qdn-rca-cause-table th:nth-child(4) {
+    width: 20%;
+}
+
+.qdn-rca-cause-table th,
+.qdn-rca-cause-table td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+}
+
+/* Keep line breaks typed into the Cause textarea. */
+.qdn-rca-cause-table td.qdn-rca-cause-text {
+    white-space: pre-wrap;
 }

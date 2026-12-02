@@ -198,11 +198,23 @@ class QdnWorkflowController extends Controller
         // section (which is where "Issued To" is shown) silently didn't
         // render on this page at all. Same eager-load gap already found
         // and fixed on peRcaShow/approvalShow/qaShow.
-        $qdn->load(['rcaCauses', 'validation']);
+        $qdn->load(['rcaCauses', 'validation', 'capaReturns']);
         $groups = $qdn->rcaCauses->groupBy('cause_type');
+
+        // Disapproved at PE / EE / QA / Production approval -- shown as a
+        // banner so the department sees why RCA came back.
+        $lastReturn = $qdn->capaReturns->last();
+        $lastReturn = $lastReturn && $lastReturn->stage === QdnCapaReturn::STAGE_CROSS_APPROVAL ? $lastReturn : null;
 
         return Inertia::render('Qdn/Rca/Show', [
             'qdn' => $qdn,
+            'lastReturn' => $lastReturn ? [
+                'stage' => $lastReturn->stage,
+                'returned_by' => $lastReturn->returned_by,
+                'returned_at' => optional($lastReturn->returned_at)->toIso8601String(),
+                'remarks' => $lastReturn->remarks,
+                'round' => $lastReturn->round,
+            ] : null,
             // Whole department can open/fill this form, but only
             // Supervisor-and-up (or position code 2/3/4) can submit it --
             // see canAnswerRcaOrCapaFor() at the bottom of this file /

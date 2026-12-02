@@ -29,6 +29,9 @@ class QdnCapaReturn extends Model
 
     public const STAGE_APPROVAL = 'approval';
     public const STAGE_QA = 'qa';
+    // PE / EE / QA / Production Disapprove -- sends the QDN back to RCA,
+    // not just CAPA. See QdnCrossApprovalController@disapprove.
+    public const STAGE_CROSS_APPROVAL = 'cross_approval';
 
     public function qdn(): BelongsTo
     {

@@ -9,6 +9,7 @@ use App\Models\Masterlist\Employee;
 use App\Models\Location;
 use App\Models\Lookups\Department;
 use App\Models\Machine;
+use App\Models\MachineNonTnr;
 use App\Models\Nonconformity;
 use App\Models\Package;
 use App\Models\Qdn;
@@ -35,6 +36,8 @@ class QdnController extends Controller
         return Inertia::render('Qdn/Create', [
             'customers' => Customer::orderBy('customer_name')->get(['id', 'customer_name']),
             'machines' => Machine::orderBy('machine_num')->get(['id', 'machine_num']),
+            // Non-TNR machines (machine_non_tnr_list), values "NT-<id>".
+            'nonTnrMachines' => MachineNonTnr::options(),
             'locations' => Location::orderBy('location_name')->get(['id', 'location_name'])
                 ->map(fn($l) => [
                     'id' => $l->id,
@@ -131,11 +134,21 @@ class QdnController extends Controller
         $lotQty = $data['lot_qty'] ?? 0;
         // Machine No "N/A" (StoreQdnRequest::MACHINE_NA) is saved the same
         // way as a blank one: machine_id NULL, machine_num "N/A".
-        $machineId = ($data['machine_id'] ?? null) === \App\Http\Requests\StoreQdnRequest::MACHINE_NA
-            ? null
-            : ($data['machine_id'] ?? null);
-        $machine = $machineId ? Machine::find($machineId) : null;
-        $machineNum = $machineId ? $machine?->machine_num : 'N/A';
+        // A non-TNR machine ("NT-<id>", machine_non_tnr_list) is saved as
+        // machine_id NULL + its machine_num, since machine_id only ever
+        // refers to machine_list.
+        $rawMachine = $data['machine_id'] ?? null;
+        $nonTnrId = MachineNonTnr::idFromValue($rawMachine);
+        if ($nonTnrId !== null) {
+            $machineId = null;
+            $machineNum = MachineNonTnr::find($nonTnrId)?->machine_num ?? 'N/A';
+        } else {
+            $machineId = $rawMachine === \App\Http\Requests\StoreQdnRequest::MACHINE_NA
+                ? null
+                : $rawMachine;
+            $machine = $machineId ? Machine::find($machineId) : null;
+            $machineNum = $machineId ? $machine?->machine_num : 'N/A';
+        }
 
         // device_name/package_name are handled together: if a device
         // name WAS given, look its package up exactly as before

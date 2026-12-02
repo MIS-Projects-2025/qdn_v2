@@ -10,12 +10,14 @@ const CLASSIFICATIONS = ["Minor", "Major", "Critical"];
 /**
  * Step 1 — Create QDN.
  * Props (from QdnController@create):
- *   customers, machines, locations, nonconformities, issuedByName,
+ *   customers, machines, nonTnrMachines (machine_non_tnr_list, values
+ *   "NT-<id>"), locations, nonconformities, issuedByName,
  *   departments (Customer: Others -- Issued Department choices)
  */
 export default function Create({
     customers,
     machines,
+    nonTnrMachines = [],
     locations,
     nonconformities,
     issuedByName,
@@ -153,7 +155,7 @@ export default function Create({
         }));
     }
 
-    // Auto-fill Package Name once Device Name is entered, by looking it
+    // Auto-fill Package Type once Device Name is entered, by looking it
     // up against qdn_db.package_list (devicename -> package_type).
     function handleDeviceNameBlur() {
         if (!data.device_name) {
@@ -173,7 +175,7 @@ export default function Create({
                 // else made the server respond with HTML instead of JSON
                 // (e.g. a redirect to the login page), res.json() would
                 // throw and the failure would vanish as an unhandled
-                // promise rejection: Package Name would just silently stay
+                // promise rejection: Package Type would just silently stay
                 // blank with nothing in the UI to explain why.
                 if (!res.ok) {
                     throw new Error(
@@ -243,7 +245,7 @@ export default function Create({
                     )}
                     {isOthers && (
                         <p className="qdn-hint">
-                            Lot ID, Lot Qty, Device Name, Package Name and
+                            Lot ID, Lot Qty, Device Name, Package Type and
                             Machine No are not needed for Others -- they are
                             saved as "N/A" (Lot Qty as 0).
                         </p>
@@ -332,11 +334,25 @@ export default function Create({
                                 <option value="">-- Select Machine --</option>
                                 {/* Saved as Machine No "N/A" -- see StoreQdnRequest::MACHINE_NA */}
                                 <option value="NA">N/A</option>
-                                {machines.map((m) => (
-                                    <option key={m.id} value={m.id}>
-                                        {m.machine_num}
-                                    </option>
-                                ))}
+                                <optgroup label="TNR Machines">
+                                    {machines.map((m) => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.machine_num}
+                                        </option>
+                                    ))}
+                                </optgroup>
+                                {nonTnrMachines.length > 0 && (
+                                    <optgroup label="Non-TNR Machines">
+                                        {nonTnrMachines.map((m) => (
+                                            <option
+                                                key={m.value}
+                                                value={m.value}
+                                            >
+                                                {m.machine_num}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                )}
                             </select>
                             {errors.machine_id && (
                                 <p className="qdn-field-error">

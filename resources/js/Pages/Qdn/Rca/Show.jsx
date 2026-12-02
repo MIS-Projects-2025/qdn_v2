@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { useForm, Head } from "@inertiajs/react";
 import { AlertTriangle, ArrowUpRight, Settings } from "lucide-react";
 import QdnDetailCard from "@/Components/QdnDetailCard";
@@ -53,6 +54,7 @@ function isManDefect(defects, defectSourceId) {
  */
 export default function RcaShow({
     qdn,
+    lastReturn,
     canSubmit,
     submitBlockedReason,
     event,
@@ -150,6 +152,22 @@ export default function RcaShow({
             <h1>Root Cause Analysis — {qdn.qdn_no}</h1>
 
             <QdnDetailCard qdn={qdn} formLayout />
+
+            {lastReturn && (
+                <div className="qdn-return-banner">
+                    <strong>
+                        Disapproved at PE / EE / QA / Production approval
+                    </strong>{" "}
+                    by {lastReturn.returned_by ?? "—"}
+                    {lastReturn.returned_at
+                        ? ` on ${new Date(lastReturn.returned_at).toLocaleString()}`
+                        : ""}
+                    {lastReturn.remarks ? `: "${lastReturn.remarks}"` : ""}
+                    <br />
+                    Update the RCA below and resubmit. CAPA and the approvals
+                    will be done again.
+                </div>
+            )}
 
             <form onSubmit={handleSubmit}>
                 <Timeline>
@@ -287,6 +305,49 @@ function RcaCauseGroup({
     );
 }
 
+/**
+ * Textarea that grows to fit its content (no scrollbar). Re-measures on
+ * every value change, so prefilled causes (e.g. after a disapproval) fit
+ * on first render too.
+ */
+function AutoFitTextarea({ value, ...props }) {
+    const ref = useRef(null);
+
+    const fit = () => {
+        const el = ref.current;
+        if (!el) return;
+        el.style.height = "auto";
+        el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    };
+
+    useLayoutEffect(fit, [value]);
+
+    useLayoutEffect(() => {
+        // Column width changes (window resize, sidebar toggle) change wrapping.
+        if (typeof ResizeObserver === "undefined" || !ref.current) return;
+        let lastWidth = ref.current.offsetWidth;
+        const ro = new ResizeObserver(() => {
+            const w = ref.current?.offsetWidth;
+            if (w !== lastWidth) {
+                lastWidth = w;
+                fit();
+            }
+        });
+        ro.observe(ref.current);
+        return () => ro.disconnect();
+    }, []);
+
+    return (
+        <textarea
+            ref={ref}
+            rows={1}
+            value={value}
+            className="qdn-autofit"
+            {...props}
+        />
+    );
+}
+
 function CauseRow({
     group,
     index,
@@ -335,8 +396,7 @@ function CauseRow({
 
                 <div className="qdn-field">
                     <label>Cause</label>
-                    <input
-                        type="text"
+                    <AutoFitTextarea
                         value={row.cause ?? ""}
                         onChange={(e) =>
                             onChange(group, index, "cause", e.target.value)

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Head, router } from "@inertiajs/react";
-import { AlertTriangle, CheckCircle2, Clock } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, XCircle } from "lucide-react";
 import QdnDetailCard from "@/Components/QdnDetailCard";
 import BackLink from "@/Components/BackLink";
 
@@ -8,6 +8,9 @@ import BackLink from "@/Components/BackLink";
  * One QDN's PE / EE / QA / Production approval. Shows each department's status; the
  * first Supervisor / Section Head / Engineer / Manager of a department to approve
  * counts, and the card then shows who approved and when.
+ * A department that hasn't approved yet can Disapprove instead (reason
+ * required): the QDN goes back to the Issued To department for RCA
+ * (QdnCrossApprovalController@disapprove).
  * Props (QdnCrossApprovalController@show): qdn, approvals, myDepartmentKey, canApprove
  */
 export default function CrossApprovalShow({
@@ -15,12 +18,35 @@ export default function CrossApprovalShow({
     approvals,
     myDepartmentKey,
     canApprove,
+    canDisapprove,
     viewer,
 }) {
     const [remarks, setRemarks] = useState("");
     const [processing, setProcessing] = useState(false);
     const [error, setError] = useState(null);
     const mine = myDepartmentKey ? approvals[myDepartmentKey] : null;
+    const [disapproving, setDisapproving] = useState(false);
+    const [reason, setReason] = useState("");
+    const [reasonError, setReasonError] = useState(null);
+
+    function disapprove(e) {
+        e.preventDefault();
+        if (!reason.trim()) {
+            setReasonError("Please enter the reason for disapproving.");
+            return;
+        }
+        setProcessing(true);
+        setReasonError(null);
+        router.post(
+            `/qdn/cross-approval/${qdn.id}/disapprove`,
+            { remarks: reason },
+            {
+                onError: (errs) =>
+                    setReasonError(errs.remarks || "Something went wrong."),
+                onFinish: () => setProcessing(false),
+            },
+        );
+    }
 
     function approve(e) {
         e.preventDefault();
@@ -140,16 +166,103 @@ export default function CrossApprovalShow({
                             />
                         </div>
                         {error && <p className="qdn-field-error">{error}</p>}
-                        <button
-                            type="submit"
-                            className="qdn-btn"
-                            disabled={processing}
+                        <div
+                            style={{
+                                display: "flex",
+                                gap: 8,
+                                flexWrap: "wrap",
+                            }}
                         >
-                            Approve for {mine?.label}
-                        </button>
+                            <button
+                                type="submit"
+                                className="qdn-btn"
+                                disabled={processing || disapproving}
+                            >
+                                Approve for {mine?.label}
+                            </button>
+                            {canDisapprove && !disapproving && (
+                                <button
+                                    type="button"
+                                    className="qdn-btn"
+                                    style={{
+                                        background: "#dc2626",
+                                        borderColor: "#dc2626",
+                                        color: "#fff",
+                                    }}
+                                    disabled={processing}
+                                    onClick={() => setDisapproving(true)}
+                                >
+                                    <XCircle
+                                        size={16}
+                                        style={{
+                                            verticalAlign: "text-bottom",
+                                            marginRight: 4,
+                                        }}
+                                    />
+                                    Disapprove
+                                </button>
+                            )}
+                        </div>
                     </>
                 )}
             </form>
+
+            {canDisapprove && disapproving && (
+                <form
+                    onSubmit={disapprove}
+                    className="qdn-dashboard-section"
+                    style={{ borderColor: "#fca5a5", background: "#fef2f2" }}
+                >
+                    <h2>Disapprove</h2>
+                    <p>
+                        This returns QDN {qdn.qdn_no} to{" "}
+                        {qdn.issued_department || "the Issued To department"}{" "}
+                        for RCA. After they resubmit RCA and CAPA, it goes
+                        through Dept Approval and PE / EE / QA / Production
+                        approval again.
+                    </p>
+                    <div className="qdn-field qdn-field-wide">
+                        <label htmlFor="disapprove-reason">
+                            Reason for disapproving (required)
+                        </label>
+                        <textarea
+                            id="disapprove-reason"
+                            rows={3}
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            autoFocus
+                        />
+                    </div>
+                    {reasonError && (
+                        <p className="qdn-field-error">{reasonError}</p>
+                    )}
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                            type="submit"
+                            className="qdn-btn"
+                            style={{
+                                background: "#dc2626",
+                                borderColor: "#dc2626",
+                                color: "#fff",
+                            }}
+                            disabled={processing}
+                        >
+                            Disapprove and return to RCA
+                        </button>
+                        <button
+                            type="button"
+                            className="qdn-btn qdn-btn-secondary"
+                            disabled={processing}
+                            onClick={() => {
+                                setDisapproving(false);
+                                setReasonError(null);
+                            }}
+                        >
+                            Cancel
+                        </button>
+                    </div>
+                </form>
+            )}
         </div>
     );
 }

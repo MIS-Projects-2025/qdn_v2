@@ -12,7 +12,10 @@ import {
 } from "lucide-react";
 import StatusRoadmap from "@/Components/StatusRoadmap";
 import QdnPhotos from "@/Components/QdnPhotos";
-import QdnIssuanceFields, { QdnValidationFields, isOthersQdn } from "@/Components/QdnIssuanceFields";
+import QdnIssuanceFields, {
+    QdnValidationFields,
+    isOthersQdn,
+} from "@/Components/QdnIssuanceFields";
 import { Timeline, TimelineItem } from "@/Components/Timeline";
 
 /**
@@ -35,7 +38,11 @@ import { Timeline, TimelineItem } from "@/Components/Timeline";
  * qdn.cross_approval_summary (QdnController@recordShow) and
  * qdn.cross_approvals for earlier rounds.
  */
-export default function QdnDetailCard({ qdn, formLayout = false, showAll = false }) {
+export default function QdnDetailCard({
+    qdn,
+    formLayout = false,
+    showAll = false,
+}) {
     const hasCapa =
         qdn.capa_containment_lots?.length > 0 ||
         qdn.capa_corrections?.length > 0 ||
@@ -53,57 +60,57 @@ export default function QdnDetailCard({ qdn, formLayout = false, showAll = false
                 </section>
             ) : (
                 <>
-                <section className="qdn-readonly-summary">
-                    <h2>Details of Issuance</h2>
-                    <dl>
-                        <dt>QDN No</dt>
-                        <dd>{qdn.qdn_no}</dd>
-                        <dt>Status</dt>
-                        <dd>{qdn.status_label ?? qdn.status}</dd>
-                        <dt>Customer</dt>
-                        <dd>{qdn.customer_name}</dd>
-                        <dt>Lot ID</dt>
-                        <dd>{qdn.lot_id}</dd>
-                        <dt>Lot Qty</dt>
-                        <dd>{qdn.lot_qty}</dd>
-                        <dt>Device Name</dt>
-                        <dd>{qdn.device_name}</dd>
-                        <dt>Package Name</dt>
-                        <dd>{qdn.package_name}</dd>
-                        <dt>Machine No</dt>
-                        <dd>{qdn.machine_num}</dd>
-                        <dt>Detection Area</dt>
-                        <dd>{qdn.detection_area}</dd>
-                        <dt>Date &amp; Time of Detection</dt>
-                        <dd>
-                            {qdn.detected_at
-                                ? new Date(qdn.detected_at).toLocaleString()
-                                : "—"}
-                        </dd>
-                        <dt>Type of Non-Conformity / Failure Mode</dt>
-                        <dd>{qdn.nonconformity_name}</dd>
-                        <dt>Classification</dt>
-                        <dd>{qdn.classification}</dd>
-                        <dt>Issued By</dt>
-                        <dd>{qdn.issued_by}</dd>
-                        {qdn.issuing_department && (
-                            <>
-                                <dt>Issuing Department</dt>
-                                <dd>{qdn.issuing_department}</dd>
-                            </>
-                        )}
-                        <dt>Issued Department</dt>
-                        <dd>{qdn.issued_department ?? "—"}</dd>
-                    </dl>
+                    <section className="qdn-readonly-summary">
+                        <h2>Details of Issuance</h2>
+                        <dl>
+                            <dt>QDN No</dt>
+                            <dd>{qdn.qdn_no}</dd>
+                            <dt>Status</dt>
+                            <dd>{qdn.status_label ?? qdn.status}</dd>
+                            <dt>Customer</dt>
+                            <dd>{qdn.customer_name}</dd>
+                            <dt>Lot ID</dt>
+                            <dd>{qdn.lot_id}</dd>
+                            <dt>Lot Qty</dt>
+                            <dd>{qdn.lot_qty}</dd>
+                            <dt>Device Name</dt>
+                            <dd>{qdn.device_name}</dd>
+                            <dt>Package Type</dt>
+                            <dd>{qdn.package_name}</dd>
+                            <dt>Machine No</dt>
+                            <dd>{qdn.machine_num}</dd>
+                            <dt>Detection Area</dt>
+                            <dd>{qdn.detection_area}</dd>
+                            <dt>Date &amp; Time of Detection</dt>
+                            <dd>
+                                {qdn.detected_at
+                                    ? new Date(qdn.detected_at).toLocaleString()
+                                    : "—"}
+                            </dd>
+                            <dt>Type of Non-Conformity / Failure Mode</dt>
+                            <dd>{qdn.nonconformity_name}</dd>
+                            <dt>Classification</dt>
+                            <dd>{qdn.classification}</dd>
+                            <dt>Issued By</dt>
+                            <dd>{qdn.issued_by}</dd>
+                            {qdn.issuing_department && (
+                                <>
+                                    <dt>Issuing Department</dt>
+                                    <dd>{qdn.issuing_department}</dd>
+                                </>
+                            )}
+                            <dt>Issued Department</dt>
+                            <dd>{qdn.issued_department ?? "—"}</dd>
+                        </dl>
 
-                    <h3>Details of Non-Conformity / Failure Mode</h3>
-                    <div
-                        className="qdn-rte-content qdn-readonly-html"
-                        dangerouslySetInnerHTML={{ __html: qdn.details }}
-                    />
-                </section>
+                        <h3>Details of Non-Conformity / Failure Mode</h3>
+                        <div
+                            className="qdn-rte-content qdn-readonly-html"
+                            dangerouslySetInnerHTML={{ __html: qdn.details }}
+                        />
+                    </section>
 
-                <QdnPhotos qdnId={qdn.id} />
+                    <QdnPhotos qdnId={qdn.id} />
                 </>
             )}
 
@@ -178,7 +185,9 @@ export default function QdnDetailCard({ qdn, formLayout = false, showAll = false
             {(hasCapa || showAll) && (
                 <section className="qdn-readonly-summary">
                     <h2>Corrective &amp; Preventive Action (CAPA)</h2>
-                    {!hasCapa && <PendingNote>CAPA not submitted yet.</PendingNote>}
+                    {!hasCapa && (
+                        <PendingNote>CAPA not submitted yet.</PendingNote>
+                    )}
                     <dl>
                         <dt>Current Round</dt>
                         <dd>{qdn.capa_round ?? 1}</dd>
@@ -203,7 +212,9 @@ export default function QdnDetailCard({ qdn, formLayout = false, showAll = false
                             <h3>CAPA Details</h3>
                             <div
                                 className="qdn-rte-content qdn-readonly-html"
-                                dangerouslySetInnerHTML={{ __html: qdn.capa_details }}
+                                dangerouslySetInnerHTML={{
+                                    __html: qdn.capa_details,
+                                }}
                             />
                         </>
                     )}
@@ -325,7 +336,13 @@ export default function QdnDetailCard({ qdn, formLayout = false, showAll = false
 
 function PendingNote({ children }) {
     return (
-        <p style={{ color: "#6b7280", fontStyle: "italic", margin: "0 0 12px" }}>
+        <p
+            style={{
+                color: "#6b7280",
+                fontStyle: "italic",
+                margin: "0 0 12px",
+            }}
+        >
             {children}
         </p>
     );
@@ -352,7 +369,11 @@ function CrossApprovalSection({ summary, history, round }) {
                         className={`qdn-cross-card ${a.approved ? "is-approved" : "is-pending"}`}
                     >
                         <div className="qdn-cross-card-head">
-                            {a.approved ? <CheckCircle2 size={18} /> : <Clock size={18} />}
+                            {a.approved ? (
+                                <CheckCircle2 size={18} />
+                            ) : (
+                                <Clock size={18} />
+                            )}
                             <strong>{a.label}</strong>
                         </div>
                         {a.approved ? (
@@ -360,12 +381,22 @@ function CrossApprovalSection({ summary, history, round }) {
                                 <div className="qdn-cross-status">Approved</div>
                                 <div className="qdn-cross-meta">
                                     {a.approved_by}
-                                    {a.approved_by_title ? `, ${a.approved_by_title}` : ""}
+                                    {a.approved_by_title
+                                        ? `, ${a.approved_by_title}`
+                                        : ""}
                                 </div>
                                 <div className="qdn-cross-meta">
-                                    {a.approved_at ? new Date(a.approved_at).toLocaleString() : ""}
+                                    {a.approved_at
+                                        ? new Date(
+                                              a.approved_at,
+                                          ).toLocaleString()
+                                        : ""}
                                 </div>
-                                {a.remarks && <div className="qdn-cross-remarks">“{a.remarks}”</div>}
+                                {a.remarks && (
+                                    <div className="qdn-cross-remarks">
+                                        “{a.remarks}”
+                                    </div>
+                                )}
                             </>
                         ) : (
                             <div className="qdn-cross-status">Pending</div>
@@ -392,12 +423,16 @@ function CrossApprovalSection({ summary, history, round }) {
                             {earlier.map((a) => (
                                 <tr key={a.id}>
                                     <td>{a.round ?? 1}</td>
-                                    <td>{a.department_name ?? a.department_key}</td>
+                                    <td>
+                                        {a.department_name ?? a.department_key}
+                                    </td>
                                     <td>{a.approved_by_name ?? "—"}</td>
                                     <td>{a.approved_by_title ?? "—"}</td>
                                     <td>
                                         {a.approved_at
-                                            ? new Date(a.approved_at).toLocaleString()
+                                            ? new Date(
+                                                  a.approved_at,
+                                              ).toLocaleString()
                                             : "—"}
                                     </td>
                                     <td>{a.remarks || "—"}</td>
@@ -561,7 +596,9 @@ function CapaRoundHistory({ containmentLots, corrections, returns }) {
                                 <strong>{r.returned_by ?? "—"}</strong>
                                 {r.stage === "qa"
                                     ? " (QA Verification)"
-                                    : " (Dept Approval)"}
+                                    : r.stage === "cross_approval"
+                                      ? " (PE / EE / QA / Production Disapproved, returned to RCA)"
+                                      : " (Dept Approval)"}
                                 {r.returned_at
                                     ? ` on ${new Date(r.returned_at).toLocaleString()}`
                                     : ""}
@@ -583,7 +620,7 @@ function RcaCauseTable({ rows, type }) {
             {filtered.length === 0 ? (
                 <p>None recorded.</p>
             ) : (
-                <table className="qdn-table">
+                <table className="qdn-table qdn-rca-cause-table">
                     <thead>
                         <tr>
                             <th>Select Cause</th>
@@ -596,7 +633,9 @@ function RcaCauseTable({ rows, type }) {
                         {filtered.map((r) => (
                             <tr key={r.id}>
                                 <td>{r.reason_root_cause_name ?? "—"}</td>
-                                <td>{r.cause ?? "—"}</td>
+                                <td className="qdn-rca-cause-text">
+                                    {r.cause ?? "—"}
+                                </td>
                                 <td>{r.defect_source_name ?? "—"}</td>
                                 <td>{r.responsible_employee_name ?? "—"}</td>
                             </tr>

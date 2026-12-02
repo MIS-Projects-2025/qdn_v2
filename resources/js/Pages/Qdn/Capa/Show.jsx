@@ -231,7 +231,9 @@ export default function CapaShow({
                     {lastReturn.returned_by ?? "—"}
                     {lastReturn.stage === "qa"
                         ? " (QA Verification)"
-                        : " (Dept Approval)"}
+                        : lastReturn.stage === "cross_approval"
+                          ? " (PE / EE / QA / Production Disapproved, returned to RCA)"
+                          : " (Dept Approval)"}
                     {lastReturn.returned_at
                         ? ` on ${new Date(lastReturn.returned_at).toLocaleString()}`
                         : ""}

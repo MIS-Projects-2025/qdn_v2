@@ -103,6 +103,7 @@ Route::middleware(AuthMiddleware::class)->group(function () {
     Route::get('/qdn/cross-approval', [QdnCrossApprovalController::class, 'index'])->name('qdn.cross-approval.index');
     Route::get('/qdn/cross-approval/{qdn}', [QdnCrossApprovalController::class, 'show'])->name('qdn.cross-approval.show');
     Route::post('/qdn/cross-approval/{qdn}', [QdnCrossApprovalController::class, 'store'])->name('qdn.cross-approval.store');
+    Route::post('/qdn/cross-approval/{qdn}/disapprove', [QdnCrossApprovalController::class, 'disapprove'])->name('qdn.cross-approval.disapprove');
 });
 
 // --- Step 5: Full QDN record list ---------------------------------------

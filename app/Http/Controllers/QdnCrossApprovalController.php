@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Qdn;
+use App\Models\QdnCapaReturn;
 use App\Models\QdnCrossApproval;
 use App\Support\CurrentEmployee;
 use Illuminate\Database\QueryException;
@@ -20,6 +21,9 @@ use Inertia\Response;
  * department can do it (CurrentEmployee::hasDepartmentRole); the first one wins and everyone else in that
  * department then sees "Approved by ... on ...". When all four have
  * approved, the QDN moves on to QA Verification.
+ *
+ * Any of them can Disapprove instead (reason required): the QDN goes back
+ * to the Issued To department for RCA (see disapprove()).
  */
 class QdnCrossApprovalController extends Controller
 {
@@ -60,12 +64,17 @@ class QdnCrossApprovalController extends Controller
         $qdn->load(['validation', 'rcaCauses', 'capaContainmentLots', 'capaCorrections', 'capaReturns', 'crossApprovals']);
         $myKey = CurrentEmployee::crossApprovalDepartmentKeyFor($qdn);
         $approvals = $this->approvalSummary($qdn);
+        $disapproveKey = $this->disapproveKeyFor($qdn);
 
         return Inertia::render('Qdn/CrossApproval/Show', [
             'qdn' => $qdn,
             'approvals' => $approvals,
             'myDepartmentKey' => $myKey,
             'canApprove' => $myKey !== null && ($approvals[$myKey]['approved'] ?? false) === false,
+            // Disapprove: PE / EE / QA / Production, plus the issuing
+            // department on Customer: Others QDNs -- only while that
+            // department hasn't approved yet.
+            'canDisapprove' => $disapproveKey !== null && ($approvals[$disapproveKey]['approved'] ?? false) === false,
             // Shown under "Your approval" when the account can't approve,
             // so it's clear which department / titles the app read.
             'viewer' => [
@@ -137,6 +146,85 @@ class QdnCrossApprovalController extends Controller
         return redirect()->route('qdn.cross-approval.index')->with('success', $result['complete']
             ? "{$label} approved QDN {$qdn->qdn_no}. All required departments have approved, so it moved to QA Verification."
             : "{$label} approved QDN {$qdn->qdn_no}. Waiting for the other departments.");
+    }
+
+    /**
+     * Disapprove -- instead of approving, send the QDN back to the Issued
+     * To department for RCA. Reason (remarks) is required. Logs a
+     * QdnCapaReturn (stage=cross_approval) for history, bumps capa_round so
+     * the redone RCA / CAPA and the next round of approvals start fresh
+     * (this round's approvals stay in history), and moves the QDN to
+     * STATUS_FOR_DEPT_RCA. The RCA form pre-fills from the existing causes.
+     */
+    public function disapprove(Request $request, Qdn $qdn): RedirectResponse
+    {
+        $data = $request->validate(
+            ['remarks' => ['required', 'string', 'max:2000']],
+            ['remarks.required' => 'Please enter the reason for disapproving.']
+        );
+
+        $myKey = $this->disapproveKeyFor($qdn);
+        abort_if($myKey === null, 403, 'Only a Supervisor, Section Head, Engineer or Manager of Process Engineering, Equipment Engineering, QA, Production or the issuing department (Customer: Others) can disapprove.');
+
+        $label = QdnCrossApproval::departmentsFor($qdn)[$myKey]['label'];
+
+        $result = DB::transaction(function () use ($qdn, $myKey, $label, $data) {
+            $qdn = Qdn::whereKey($qdn->id)->lockForUpdate()->firstOrFail();
+            if ($qdn->status !== Qdn::STATUS_FOR_CROSS_APPROVAL) {
+                return ['moved' => true];
+            }
+
+            $round = (int) ($qdn->capa_round ?: 1);
+            $alreadyApproved = QdnCrossApproval::where(['qdn_id' => $qdn->id, 'round' => $round, 'department_key' => $myKey])->first();
+            if ($alreadyApproved) {
+                return ['already' => $alreadyApproved];
+            }
+
+            QdnCapaReturn::create([
+                'qdn_id' => $qdn->id,
+                'round' => $round,
+                'stage' => QdnCapaReturn::STAGE_CROSS_APPROVAL,
+                'returned_by' => trim(CurrentEmployee::name() . " ({$label})"),
+                'returned_at' => now(),
+                'remarks' => $data['remarks'],
+            ]);
+
+            $qdn->update([
+                'capa_approval_status' => null,
+                'capa_approved_by' => null,
+                'capa_approved_at' => null,
+                'capa_round' => $round + 1,
+                'status' => Qdn::STATUS_FOR_DEPT_RCA,
+            ]);
+
+            return ['done' => true];
+        });
+
+        if (isset($result['moved'])) {
+            return redirect()->route('qdn.cross-approval.index')
+                ->with('error', "QDN {$qdn->qdn_no} is no longer awaiting PE / EE / QA / Production approval.");
+        }
+        if (isset($result['already'])) {
+            $by = $result['already']->approved_by_name ?? 'someone else';
+            return back()->with('error', "{$label} already approved QDN {$qdn->qdn_no} ({$by}), so it can't disapprove it.");
+        }
+
+        return redirect()->route('qdn.cross-approval.index')->with(
+            'success',
+            "{$label} disapproved QDN {$qdn->qdn_no}. It was returned to {$qdn->issued_department} for RCA."
+        );
+    }
+
+    /**
+     * Who can disapprove: $myKey = CurrentEmployee::crossApprovalDepartmentKey()
+     * (PE / EE / QA / Production), or, when that's null, the issuing
+     * department on Customer: Others QDNs ("other").
+     */
+    private function disapproveKeyFor(Qdn $qdn): ?string
+    {
+        $myKey = CurrentEmployee::crossApprovalDepartmentKey();
+
+        return $myKey ?? CurrentEmployee::crossApprovalDepartmentKeyFor($qdn);
     }
 
     private function departmentLabels(): array
