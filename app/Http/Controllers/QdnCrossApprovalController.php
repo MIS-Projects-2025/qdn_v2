@@ -30,10 +30,11 @@ class QdnCrossApprovalController extends Controller
         $qdns = Qdn::where('status', Qdn::STATUS_FOR_CROSS_APPROVAL)
             ->with('crossApprovals')
             ->orderBy('created_at')
-            ->get(['id', 'qdn_no', 'customer_name', 'device_name', 'classification', 'issued_department', 'issuing_department', 'capa_round', 'status', 'created_at'])
+            ->get(['id', 'qdn_no', 'lot_id', 'customer_name', 'device_name', 'classification', 'issued_department', 'issuing_department', 'capa_round', 'status', 'created_at'])
             ->map(fn(Qdn $qdn) => [
                 'id' => $qdn->id,
                 'qdn_no' => $qdn->qdn_no,
+                'lot_id' => $qdn->lot_id,
                 'customer_name' => $qdn->customer_name,
                 'device_name' => $qdn->device_name,
                 'classification' => $qdn->classification,

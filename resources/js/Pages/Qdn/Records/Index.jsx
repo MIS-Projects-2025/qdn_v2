@@ -16,6 +16,7 @@ const STATUS_TABS = [
 
 const SORTABLE_COLUMNS = [
     { field: "qdn_no", label: "QDN No" },
+    { field: "lot_id", label: "Lot ID" },
     { field: "customer_name", label: "Customer" },
     { field: "device_name", label: "Device" },
     { field: "detection_area", label: "Detection Area" },
@@ -153,7 +154,7 @@ export default function RecordsIndex({ qdns, filters, filterOptions }) {
                         <input
                             id="q"
                             type="text"
-                            placeholder="QDN No, customer, device…"
+                            placeholder="QDN No, lot ID, customer, device…"
                             value={form.q}
                             onChange={(e) =>
                                 setForm({ ...form, q: e.target.value })
@@ -299,6 +300,7 @@ export default function RecordsIndex({ qdns, filters, filterOptions }) {
                         {qdns.data.map((q) => (
                             <tr key={q.id}>
                                 <td>{q.qdn_no}</td>
+                                <td>{q.lot_id || "—"}</td>
                                 <td>{q.customer_name}</td>
                                 <td>{q.device_name}</td>
                                 <td>{q.detection_area}</td>

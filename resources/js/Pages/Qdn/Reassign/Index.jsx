@@ -1,6 +1,6 @@
-import { Head, Link } from '@inertiajs/react';
-import { UserCog } from 'lucide-react';
-import BackLink from '@/Components/BackLink';
+import { Head, Link } from "@inertiajs/react";
+import { UserCog } from "lucide-react";
+import BackLink from "@/Components/BackLink";
 
 /**
  * Department: PE's queue of every QDN currently owned by a department
@@ -25,6 +25,7 @@ export default function ReassignIndex({ qdns }) {
                 <thead>
                     <tr>
                         <th>QDN No</th>
+                        <th>Lot ID</th>
                         <th>Customer</th>
                         <th>Device</th>
                         <th>Classification</th>
@@ -37,17 +38,20 @@ export default function ReassignIndex({ qdns }) {
                 <tbody>
                     {qdns.length === 0 && (
                         <tr>
-                            <td colSpan={8}>No QDNs are currently in a reassignable state.</td>
+                            <td colSpan={9}>
+                                No QDNs are currently in a reassignable state.
+                            </td>
                         </tr>
                     )}
                     {qdns.map((q) => (
                         <tr key={q.id}>
                             <td>{q.qdn_no}</td>
+                            <td>{q.lot_id || "—"}</td>
                             <td>{q.customer_name}</td>
                             <td>{q.device_name}</td>
                             <td>{q.classification}</td>
                             <td>{q.status_label}</td>
-                            <td>{q.issued_department ?? '—'}</td>
+                            <td>{q.issued_department ?? "—"}</td>
                             <td>{new Date(q.created_at).toLocaleString()}</td>
                             <td>
                                 <Link

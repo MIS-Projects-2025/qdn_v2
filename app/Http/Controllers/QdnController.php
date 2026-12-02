@@ -36,7 +36,7 @@ class QdnController extends Controller
             'customers' => Customer::orderBy('customer_name')->get(['id', 'customer_name']),
             'machines' => Machine::orderBy('machine_num')->get(['id', 'machine_num']),
             'locations' => Location::orderBy('location_name')->get(['id', 'location_name'])
-                ->map(fn ($l) => [
+                ->map(fn($l) => [
                     'id' => $l->id,
                     'location_name' => $l->location_name,
                     'requires_photos' => Qdn::requiresPhotos($l->location_name),
@@ -129,7 +129,11 @@ class QdnController extends Controller
         // display, same as lot_id/device_name.
         $lotId = $data['lot_id'] ?? 'N/A';
         $lotQty = $data['lot_qty'] ?? 0;
-        $machineId = $data['machine_id'] ?? null;
+        // Machine No "N/A" (StoreQdnRequest::MACHINE_NA) is saved the same
+        // way as a blank one: machine_id NULL, machine_num "N/A".
+        $machineId = ($data['machine_id'] ?? null) === \App\Http\Requests\StoreQdnRequest::MACHINE_NA
+            ? null
+            : ($data['machine_id'] ?? null);
         $machine = $machineId ? Machine::find($machineId) : null;
         $machineNum = $machineId ? $machine?->machine_num : 'N/A';
 
@@ -348,6 +352,7 @@ class QdnController extends Controller
             ->get([
                 'id',
                 'qdn_no',
+                'lot_id',
                 'customer_name',
                 'device_name',
                 'detection_area',
@@ -360,6 +365,7 @@ class QdnController extends Controller
             ->map(fn(Qdn $qdn) => [
                 'id' => $qdn->id,
                 'qdn_no' => $qdn->qdn_no,
+                'lot_id' => $qdn->lot_id,
                 'customer_name' => $qdn->customer_name,
                 'device_name' => $qdn->device_name,
                 'detection_area' => $qdn->detection_area,
@@ -643,7 +649,8 @@ class QdnController extends Controller
 
         $query = Qdn::query();
         if ($term !== '') {
-            $query->where('qdn_no', 'like', "%{$term}%");
+            $query->where(fn($w) => $w->where('qdn_no', 'like', "%{$term}%")
+                ->orWhere('lot_id', 'like', "%{$term}%"));
         }
 
         $qdns = $query->orderByDesc('created_at')
@@ -744,6 +751,7 @@ class QdnController extends Controller
             return [
                 'id' => $qdn->id,
                 'qdn_no' => $qdn->qdn_no,
+                'lot_id' => $qdn->lot_id,
                 'status_label' => $qdn->statusLabel(),
                 'elements' => $elements,
                 'details' => $details,
@@ -778,6 +786,7 @@ class QdnController extends Controller
             ->select([
                 'q.id as qdn_id',
                 'q.qdn_no',
+                'q.lot_id',
                 DB::raw("'Containment' as action_type"),
                 DB::raw("CONCAT('Lot ', COALESCE(l.lot_id, '—'), ' - ', COALESCE(l.part_name, ''), ' (qty ', COALESCE(l.qty, 0), ')') as action_description"),
                 DB::raw('NULL as root_cause_addressed'),
@@ -797,6 +806,7 @@ class QdnController extends Controller
             ->select([
                 'q.id as qdn_id',
                 'q.qdn_no',
+                'q.lot_id',
                 DB::raw("'Correction' as action_type"),
                 'c.activity as action_description',
                 DB::raw('NULL as root_cause_addressed'),
@@ -816,6 +826,7 @@ class QdnController extends Controller
             ->select([
                 'q.id as qdn_id',
                 'q.qdn_no',
+                'q.lot_id',
                 DB::raw("'Corrective Action' as action_type"),
                 'q.capa_corrective_what as action_description',
                 DB::raw('NULL as root_cause_addressed'),
@@ -830,9 +841,15 @@ class QdnController extends Controller
             ]);
 
         if ($term !== '') {
-            $containment->where('q.qdn_no', 'like', "%{$term}%");
-            $corrections->where('q.qdn_no', 'like', "%{$term}%");
-            $corrective->where('q.qdn_no', 'like', "%{$term}%");
+            // QDN No or Lot ID (the QDN's lot; containment rows also match
+            // on their own lot_id so a lot inserted during containment is findable).
+            $containment->where(fn($w) => $w->where('q.qdn_no', 'like', "%{$term}%")
+                ->orWhere('q.lot_id', 'like', "%{$term}%")
+                ->orWhere('l.lot_id', 'like', "%{$term}%"));
+            $corrections->where(fn($w) => $w->where('q.qdn_no', 'like', "%{$term}%")
+                ->orWhere('q.lot_id', 'like', "%{$term}%"));
+            $corrective->where(fn($w) => $w->where('q.qdn_no', 'like', "%{$term}%")
+                ->orWhere('q.lot_id', 'like', "%{$term}%"));
         }
 
         $actions = $containment->unionAll($corrections)
@@ -865,7 +882,8 @@ class QdnController extends Controller
         });
 
         if ($term !== '') {
-            $query->where('qdn_no', 'like', "%{$term}%");
+            $query->where(fn($w) => $w->where('qdn_no', 'like', "%{$term}%")
+                ->orWhere('lot_id', 'like', "%{$term}%"));
         }
 
         if (in_array($resultMet, ['yes', 'no'], true)) {
@@ -878,6 +896,7 @@ class QdnController extends Controller
             ->through(fn(Qdn $qdn) => [
                 'id' => $qdn->id,
                 'qdn_no' => $qdn->qdn_no,
+                'lot_id' => $qdn->lot_id,
                 'problem_kpi' => $qdn->nonconformity_name,
                 'post_action_result' => $qdn->qa_verification_remarks,
                 'result_met' => $qdn->qa_capa_implemented,
@@ -905,6 +924,7 @@ class QdnController extends Controller
     // sort by an arbitrary/nonexistent column).
     private const RECORDS_SORTABLE = [
         'qdn_no',
+        'lot_id',
         'customer_name',
         'device_name',
         'detection_area',
@@ -963,6 +983,7 @@ class QdnController extends Controller
         if ($term !== '') {
             $query->where(function ($w) use ($term) {
                 $w->where('qdn_no', 'like', "%{$term}%")
+                    ->orWhere('lot_id', 'like', "%{$term}%")
                     ->orWhere('customer_name', 'like', "%{$term}%")
                     ->orWhere('device_name', 'like', "%{$term}%")
                     ->orWhere('package_name', 'like', "%{$term}%")
@@ -1103,8 +1124,12 @@ class QdnController extends Controller
     public function recordShow(Qdn $qdn): Response
     {
         $qdn->load([
-            'validation', 'rcaCauses', 'capaContainmentLots', 'capaCorrections',
-            'capaReturns', 'crossApprovals',
+            'validation',
+            'rcaCauses',
+            'capaContainmentLots',
+            'capaCorrections',
+            'capaReturns',
+            'crossApprovals',
         ]);
 
         return Inertia::render('Qdn/Records/Show', [

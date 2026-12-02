@@ -21,35 +21,36 @@ export default function Create({
     issuedByName,
     departments = [],
 }) {
-    const { data, setData, post, processing, errors, reset, transform } = useForm({
-        customer_id: "",
-        lot_id: "",
-        lot_qty: "",
-        device_name: "",
-        package_name: "", // display-only, auto-filled
-        machine_id: "",
-        location_id: "",
-        detected_at: "",
-        nonconformity_id: "",
-        details: "",
-        // JPG photos -- only for Final Visual Inspection / OQA.
-        photos: [],
-        // Only used -- and only required -- when the selected Customer is
-        // "Others" (see isOthers below). issued_to_name/department/
-        // station/prodline/team are display-only, same as Qdn/Validate.jsx's
-        // Issued To fields -- QdnController@store re-resolves all of them
-        // itself from issued_to_employee_id via Employee::find(), never
-        // trusting these from the request.
-        // Customer: Others -- picked first, then limits the Issued To
-        // search to that department (HR, MIS, Facility, Store, ...).
-        issued_department: "",
-        issued_to_employee_id: "",
-        issued_to_name: "",
-        department: "",
-        station: "",
-        prodline: "",
-        team: "",
-    });
+    const { data, setData, post, processing, errors, reset, transform } =
+        useForm({
+            customer_id: "",
+            lot_id: "",
+            lot_qty: "",
+            device_name: "",
+            package_name: "", // display-only, auto-filled
+            machine_id: "",
+            location_id: "",
+            detected_at: "",
+            nonconformity_id: "",
+            details: "",
+            // JPG photos -- only for Final Visual Inspection / OQA.
+            photos: [],
+            // Only used -- and only required -- when the selected Customer is
+            // "Others" (see isOthers below). issued_to_name/department/
+            // station/prodline/team are display-only, same as Qdn/Validate.jsx's
+            // Issued To fields -- QdnController@store re-resolves all of them
+            // itself from issued_to_employee_id via Employee::find(), never
+            // trusting these from the request.
+            // Customer: Others -- picked first, then limits the Issued To
+            // search to that department (HR, MIS, Facility, Store, ...).
+            issued_department: "",
+            issued_to_employee_id: "",
+            issued_to_name: "",
+            department: "",
+            station: "",
+            prodline: "",
+            team: "",
+        });
 
     const [classification, setClassification] = useState(null);
     const [packageLookupPending, setPackageLookupPending] = useState(false);
@@ -90,7 +91,10 @@ export default function Create({
     // changed away from "Others" -- avoids silently resubmitting a stale
     // Issued To that's no longer visible on the form.
     useEffect(() => {
-        if (!isOthers && (data.issued_to_employee_id || data.issued_department)) {
+        if (
+            !isOthers &&
+            (data.issued_to_employee_id || data.issued_department)
+        ) {
             setData((prev) => ({
                 ...prev,
                 issued_department: "",
@@ -187,7 +191,9 @@ export default function Create({
     }
 
     const needsPhotos = useMemo(
-        () => !!locations.find((l) => String(l.id) === String(data.location_id))?.requires_photos,
+        () =>
+            !!locations.find((l) => String(l.id) === String(data.location_id))
+                ?.requires_photos,
         [locations, data.location_id],
     );
 
@@ -246,88 +252,98 @@ export default function Create({
 
                 {!isOthers && (
                     <>
-                    <div className="qdn-field">
-                        <label htmlFor="lot_id">
-                            Lot ID
-                        </label>
-                        <input
-                            id="lot_id"
-                            type="text"
-                            value={data.lot_id}
-                            onChange={(e) => setData("lot_id", e.target.value)}
-                        />
-                        {errors.lot_id && (
-                            <p className="qdn-field-error">{errors.lot_id}</p>
-                        )}
-                    </div>
+                        <div className="qdn-field">
+                            <label htmlFor="lot_id">Lot ID</label>
+                            <input
+                                id="lot_id"
+                                type="text"
+                                value={data.lot_id}
+                                onChange={(e) =>
+                                    setData("lot_id", e.target.value)
+                                }
+                            />
+                            {errors.lot_id && (
+                                <p className="qdn-field-error">
+                                    {errors.lot_id}
+                                </p>
+                            )}
+                        </div>
 
-                    <div className="qdn-field">
-                        <label htmlFor="lot_qty">
-                            Lot Qty
-                        </label>
-                        <input
-                            id="lot_qty"
-                            type="number"
-                            min="1"
-                            value={data.lot_qty}
-                            onChange={(e) => setData("lot_qty", e.target.value)}
-                        />
-                        {errors.lot_qty && (
-                            <p className="qdn-field-error">{errors.lot_qty}</p>
-                        )}
-                    </div>
+                        <div className="qdn-field">
+                            <label htmlFor="lot_qty">Lot Qty</label>
+                            <input
+                                id="lot_qty"
+                                type="number"
+                                min="1"
+                                value={data.lot_qty}
+                                onChange={(e) =>
+                                    setData("lot_qty", e.target.value)
+                                }
+                            />
+                            {errors.lot_qty && (
+                                <p className="qdn-field-error">
+                                    {errors.lot_qty}
+                                </p>
+                            )}
+                        </div>
 
-                    <div className="qdn-field">
-                        <label htmlFor="device_name">
-                            Device Name
-                        </label>
-                        <input
-                            id="device_name"
-                            type="text"
-                            value={data.device_name}
-                            onChange={(e) => setData("device_name", e.target.value)}
-                            onBlur={handleDeviceNameBlur}
-                        />
-                        {errors.device_name && (
-                            <p className="qdn-field-error">{errors.device_name}</p>
-                        )}
-                    </div>
+                        <div className="qdn-field">
+                            <label htmlFor="device_name">Device Name</label>
+                            <input
+                                id="device_name"
+                                type="text"
+                                value={data.device_name}
+                                onChange={(e) =>
+                                    setData("device_name", e.target.value)
+                                }
+                                onBlur={handleDeviceNameBlur}
+                            />
+                            {errors.device_name && (
+                                <p className="qdn-field-error">
+                                    {errors.device_name}
+                                </p>
+                            )}
+                        </div>
 
-                    <div className="qdn-field">
-                        <label htmlFor="package_name">Package Name</label>
-                        <input
-                            id="package_name"
-                            type="text"
-                            value={
-                                packageLookupPending
-                                    ? "Looking up…"
-                                    : data.package_name
-                            }
-                            disabled
-                            readOnly
-                        />
-                    </div>
+                        <div className="qdn-field">
+                            <label htmlFor="package_name">Package Type</label>
+                            <input
+                                id="package_name"
+                                type="text"
+                                value={
+                                    packageLookupPending
+                                        ? "Looking up…"
+                                        : data.package_name
+                                }
+                                disabled
+                                readOnly
+                            />
+                        </div>
 
-                    <div className="qdn-field">
-                        <label htmlFor="machine_id">
-                            Machine No
-                        </label>
-                        <select
-                            id="machine_id"
-                            value={data.machine_id}
-                            onChange={(e) => setData("machine_id", e.target.value)}
-                        >
-                            <option value="">-- Select Machine --</option>
-                            {machines.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                    {m.machine_num}
-                                </option>
-                            ))}
-                        </select>
-                        {errors.machine_id && (
-                            <p className="qdn-field-error">{errors.machine_id}</p>
-                        )}
-                    </div>
+                        <div className="qdn-field">
+                            <label htmlFor="machine_id">Machine No</label>
+                            <select
+                                id="machine_id"
+                                value={data.machine_id}
+                                onChange={(e) =>
+                                    setData("machine_id", e.target.value)
+                                }
+                            >
+                                <option value="">-- Select Machine --</option>
+                                {/* Saved as Machine No "N/A" -- see StoreQdnRequest::MACHINE_NA */}
+                                <option value="NA">N/A</option>
+                                {machines.map((m) => (
+                                    <option key={m.id} value={m.id}>
+                                        {m.machine_num}
+                                    </option>
+                                ))}
+                            </select>
+                            {errors.machine_id && (
+                                <p className="qdn-field-error">
+                                    {errors.machine_id}
+                                </p>
+                            )}
+                        </div>
                     </>
                 )}
 
@@ -352,13 +368,17 @@ export default function Create({
 
                 {needsPhotos && (
                     <div className="qdn-field qdn-field-wide">
-                        <label>Photos (required for Final Visual Inspection / OQA)</label>
+                        <label>
+                            Photos (required for Final Visual Inspection / OQA)
+                        </label>
                         <PhotoUpload
                             value={data.photos}
                             onChange={(files) => setData("photos", files)}
                             error={
                                 errors.photos ||
-                                Object.entries(errors).find(([k]) => k.startsWith("photos."))?.[1]
+                                Object.entries(errors).find(([k]) =>
+                                    k.startsWith("photos."),
+                                )?.[1]
                             }
                         />
                     </div>
@@ -445,7 +465,9 @@ export default function Create({
                                     handleDepartmentChange(e.target.value)
                                 }
                             >
-                                <option value="">-- Select Department --</option>
+                                <option value="">
+                                    -- Select Department --
+                                </option>
                                 {departments.map((d) => (
                                     <option key={d} value={d}>
                                         {d}
@@ -484,11 +506,11 @@ export default function Create({
                                 onChange={handleEmployeeSelect}
                             />
                             <p className="qdn-hint">
-                                Customer is "Others" -- pick the department
-                                (HR, MIS, Facility, Store, Finance, Purchasing,
-                                MRM, ...) and who it's issued to. This QDN skips
-                                PE Validation and goes straight to that
-                                department for RCA, then the normal approvals.
+                                Customer is "Others" -- pick the department (HR,
+                                MIS, Facility, Store, Finance, Purchasing, MRM,
+                                ...) and who it's issued to. This QDN skips PE
+                                Validation and goes straight to that department
+                                for RCA, then the normal approvals.
                             </p>
                             {errors.issued_to_employee_id && (
                                 <p className="qdn-field-error">

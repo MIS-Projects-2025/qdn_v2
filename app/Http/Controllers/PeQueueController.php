@@ -32,10 +32,11 @@ class PeQueueController extends Controller
         $this->assertIsPe();
 
         $pendingValidation = Qdn::where('status', Qdn::STATUS_PENDING_PE)
-            ->get(['id', 'qdn_no', 'customer_name', 'device_name', 'classification', 'created_at'])
-            ->map(fn (Qdn $qdn) => [
+            ->get(['id', 'qdn_no', 'lot_id', 'customer_name', 'device_name', 'classification', 'created_at'])
+            ->map(fn(Qdn $qdn) => [
                 'id' => $qdn->id,
                 'qdn_no' => $qdn->qdn_no,
+                'lot_id' => $qdn->lot_id,
                 'customer_name' => $qdn->customer_name,
                 'device_name' => $qdn->device_name,
                 'classification' => $qdn->classification,
@@ -47,10 +48,11 @@ class PeQueueController extends Controller
             ]);
 
         $pendingRcaValidation = Qdn::where('status', Qdn::STATUS_FOR_PE_RCA_VALIDATION)
-            ->get(['id', 'qdn_no', 'customer_name', 'device_name', 'classification', 'created_at'])
-            ->map(fn (Qdn $qdn) => [
+            ->get(['id', 'qdn_no', 'lot_id', 'customer_name', 'device_name', 'classification', 'created_at'])
+            ->map(fn(Qdn $qdn) => [
                 'id' => $qdn->id,
                 'qdn_no' => $qdn->qdn_no,
+                'lot_id' => $qdn->lot_id,
                 'customer_name' => $qdn->customer_name,
                 'device_name' => $qdn->device_name,
                 'classification' => $qdn->classification,

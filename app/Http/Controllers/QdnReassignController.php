@@ -47,8 +47,8 @@ class QdnReassignController extends Controller
         return Inertia::render('Qdn/Reassign/Index', [
             'qdns' => Qdn::whereIn('status', Qdn::REASSIGNABLE_STATUSES)
                 ->orderBy('created_at')
-                ->get(['id', 'qdn_no', 'customer_name', 'device_name', 'classification', 'issued_department', 'status', 'created_at'])
-                ->map(fn (Qdn $qdn) => [
+                ->get(['id', 'qdn_no', 'lot_id', 'customer_name', 'device_name', 'classification', 'issued_department', 'status', 'created_at'])
+                ->map(fn(Qdn $qdn) => [
                     ...$qdn->toArray(),
                     'status_label' => $qdn->statusLabel(),
                 ]),

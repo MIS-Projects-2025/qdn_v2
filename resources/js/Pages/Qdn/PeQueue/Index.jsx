@@ -1,6 +1,6 @@
-import { Head, Link } from '@inertiajs/react';
-import { ClipboardCheck, ShieldCheck } from 'lucide-react';
-import BackLink from '@/Components/BackLink';
+import { Head, Link } from "@inertiajs/react";
+import { ClipboardCheck, ShieldCheck } from "lucide-react";
+import BackLink from "@/Components/BackLink";
 
 // Matches each row's `stage` (set by PeQueueController@index) to the icon
 // used for that step elsewhere in the app -- ClipboardCheck for the
@@ -30,6 +30,7 @@ export default function PeQueueIndex({ qdns }) {
                 <thead>
                     <tr>
                         <th>QDN No</th>
+                        <th>Lot ID</th>
                         <th>Customer</th>
                         <th>Device</th>
                         <th>Classification</th>
@@ -41,22 +42,28 @@ export default function PeQueueIndex({ qdns }) {
                 <tbody>
                     {qdns.length === 0 && (
                         <tr>
-                            <td colSpan={7}>Nothing currently waiting on PE.</td>
+                            <td colSpan={8}>
+                                Nothing currently waiting on PE.
+                            </td>
                         </tr>
                     )}
                     {qdns.map((q) => {
-                        const ActionIcon = STAGE_ICONS[q.stage] ?? ClipboardCheck;
+                        const ActionIcon =
+                            STAGE_ICONS[q.stage] ?? ClipboardCheck;
                         return (
                             <tr key={`${q.stage}-${q.id}`}>
                                 <td>{q.qdn_no}</td>
+                                <td>{q.lot_id || "—"}</td>
                                 <td>{q.customer_name}</td>
                                 <td>{q.device_name}</td>
                                 <td>{q.classification}</td>
                                 <td>{q.stage_label}</td>
                                 <td>
                                     {q.created_at
-                                        ? new Date(q.created_at).toLocaleString()
-                                        : '—'}
+                                        ? new Date(
+                                              q.created_at,
+                                          ).toLocaleString()
+                                        : "—"}
                                 </td>
                                 <td>
                                     <Link

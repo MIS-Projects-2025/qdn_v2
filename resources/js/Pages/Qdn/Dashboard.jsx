@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Head, Link, router } from '@inertiajs/react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Eye, Search } from 'lucide-react';
-import ParetoChart from '@/Components/ParetoChart';
-import BackLink from '@/Components/BackLink';
-import TelfordTabs from '@/Components/TelfordTabs';
-import { ClassificationBadge, StatusBadge } from '@/Components/Badges';
-import MultiSelectDropdown from '@/Components/MultiSelectDropdown';
+import { useEffect, useMemo, useState } from "react";
+import { Head, Link, router } from "@inertiajs/react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Eye, Search } from "lucide-react";
+import ParetoChart from "@/Components/ParetoChart";
+import BackLink from "@/Components/BackLink";
+import TelfordTabs from "@/Components/TelfordTabs";
+import { ClassificationBadge, StatusBadge } from "@/Components/Badges";
+import MultiSelectDropdown from "@/Components/MultiSelectDropdown";
 
 // "QDNs Matching Filters" is capped at 500 rows server-side (see
 // QdnController::dashboard()'s doc comment on why -- it's "what's behind
@@ -17,15 +17,16 @@ import MultiSelectDropdown from '@/Components/MultiSelectDropdown';
 const DASHBOARD_TABLE_PAGE_SIZE = 25;
 
 const DASHBOARD_TABLE_COLUMNS = [
-    { field: 'qdn_no', label: 'QDN No' },
-    { field: 'customer_name', label: 'Customer' },
-    { field: 'device_name', label: 'Device' },
-    { field: 'detection_area', label: 'Detection Area' },
-    { field: 'nonconformity_name', label: 'Non-Conformity' },
-    { field: 'classification', label: 'Classification' },
-    { field: 'status_label', label: 'Status' },
-    { field: 'issued_department', label: 'Issued Department' },
-    { field: 'created_at', label: 'Submitted' },
+    { field: "qdn_no", label: "QDN No" },
+    { field: "lot_id", label: "Lot ID" },
+    { field: "customer_name", label: "Customer" },
+    { field: "device_name", label: "Device" },
+    { field: "detection_area", label: "Detection Area" },
+    { field: "nonconformity_name", label: "Non-Conformity" },
+    { field: "classification", label: "Classification" },
+    { field: "status_label", label: "Status" },
+    { field: "issued_department", label: "Issued Department" },
+    { field: "created_at", label: "Submitted" },
 ];
 
 // Sub-views inside the Compliance Scorecard section -- 5-Block Model /
@@ -33,9 +34,9 @@ const DASHBOARD_TABLE_COLUMNS = [
 // of each other (a long scroll); toggled via tabs instead, same
 // qdn-tab pattern as GROUP_BY_TABS above.
 const COMPLIANCE_TABS = [
-    { value: 'blocks', label: '5-Block Model' },
-    { value: 'questions', label: '10-Question Checklist' },
-    { value: 'elements', label: '12 Elements' },
+    { value: "blocks", label: "5-Block Model" },
+    { value: "questions", label: "10-Question Checklist" },
+    { value: "elements", label: "12 Elements" },
 ];
 
 // Which dimension the Pareto ranks by -- mirrors
@@ -43,10 +44,10 @@ const COMPLIANCE_TABS = [
 // Records' status toggle) rather than a <select> since switching it is
 // the primary way you interact with this page, not an incidental filter.
 const GROUP_BY_TABS = [
-    { value: 'failure_mode', label: 'Failure Mode' },
-    { value: 'detection_area', label: 'Detection Area' },
-    { value: 'nonconformity', label: 'Non-Conformity' },
-    { value: 'customer', label: 'Customer' },
+    { value: "failure_mode", label: "Failure Mode" },
+    { value: "detection_area", label: "Detection Area" },
+    { value: "nonconformity", label: "Non-Conformity" },
+    { value: "customer", label: "Customer" },
 ];
 
 // "WW34 · 2026 (Aug 18–24)" -- same helper as Records/Index.jsx, kept as
@@ -54,15 +55,21 @@ const GROUP_BY_TABS = [
 // pattern for small display-only helpers -- see QdnDetailCard's
 // DISPOSITION_LABELS mirroring Qdn::DISPOSITION_LABELS).
 function formatWorkWeekLabel(w) {
-    const fmt = (v) => (v ? new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null);
+    const fmt = (v) =>
+        v
+            ? new Date(v).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+              })
+            : null;
     const start = fmt(w.date_start);
     const end = fmt(w.date_end);
-    const range = start && end ? ` (${start}–${end})` : '';
+    const range = start && end ? ` (${start}–${end})` : "";
     return `WW${w.workweek} · ${w.year}${range}`;
 }
 
 function toArray(v) {
-    if (v === undefined || v === null || v === '') return [];
+    if (v === undefined || v === null || v === "") return [];
     return Array.isArray(v) ? v : [v];
 }
 
@@ -132,11 +139,11 @@ export default function Dashboard({
         ...compliance,
     };
 
-    const [complianceTab, setComplianceTab] = useState('blocks');
+    const [complianceTab, setComplianceTab] = useState("blocks");
     const [form, setForm] = useState({
-        date_from: filters.date_from ?? '',
-        date_to: filters.date_to ?? '',
-        workweek: filters.workweek ?? '',
+        date_from: filters.date_from ?? "",
+        date_to: filters.date_to ?? "",
+        workweek: filters.workweek ?? "",
         detection_area: toArray(filters.detection_area),
         nonconformity_id: toArray(filters.nonconformity_id),
         customer_id: toArray(filters.customer_id),
@@ -149,11 +156,15 @@ export default function Dashboard({
         Object.entries(payload).forEach(([key, value]) => {
             if (Array.isArray(value)) {
                 if (value.length > 0) params[key] = value;
-            } else if (value !== '' && value !== false && value != null) {
+            } else if (value !== "" && value !== false && value != null) {
                 params[key] = value;
             }
         });
-        router.get('/qdn/dashboard', params, { preserveState: true, preserveScroll: true, replace: true });
+        router.get("/qdn/dashboard", params, {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+        });
     }
 
     function handleSubmit(e) {
@@ -166,11 +177,21 @@ export default function Dashboard({
     }
 
     function setWorkWeek(value) {
-        setForm((f) => ({ ...f, workweek: value, date_from: value ? '' : f.date_from, date_to: value ? '' : f.date_to }));
-        applyFilters({ workweek: value || undefined, date_from: value ? '' : form.date_from, date_to: value ? '' : form.date_to });
+        setForm((f) => ({
+            ...f,
+            workweek: value,
+            date_from: value ? "" : f.date_from,
+            date_to: value ? "" : f.date_to,
+        }));
+        applyFilters({
+            workweek: value || undefined,
+            date_from: value ? "" : form.date_from,
+            date_to: value ? "" : form.date_to,
+        });
     }
 
-    const groupByLabel = GROUP_BY_TABS.find((t) => t.value === groupBy)?.label ?? 'Category';
+    const groupByLabel =
+        GROUP_BY_TABS.find((t) => t.value === groupBy)?.label ?? "Category";
 
     let running = 0;
     const paretoTotal = paretoData.reduce((sum, r) => sum + r.count, 0);
@@ -185,44 +206,59 @@ export default function Dashboard({
 
     // "QDNs Matching Filters" -- client-side search/sort/pagination over
     // the (already capped-at-500) rows this response came with.
-    const [qdnTableQuery, setQdnTableQuery] = useState('');
-    const [qdnTableSort, setQdnTableSort] = useState({ field: 'created_at', direction: 'desc' });
+    const [qdnTableQuery, setQdnTableQuery] = useState("");
+    const [qdnTableSort, setQdnTableSort] = useState({
+        field: "created_at",
+        direction: "desc",
+    });
     const [qdnTablePage, setQdnTablePage] = useState(1);
 
     const filteredQdns = useMemo(() => {
         const term = qdnTableQuery.trim().toLowerCase();
         if (!term) return qdns;
         return qdns.filter((q) =>
-            [q.qdn_no, q.customer_name, q.device_name, q.detection_area, q.nonconformity_name, q.status_label, q.issued_department]
+            [
+                q.qdn_no,
+                q.lot_id,
+                q.customer_name,
+                q.device_name,
+                q.detection_area,
+                q.nonconformity_name,
+                q.status_label,
+                q.issued_department,
+            ]
                 .filter(Boolean)
-                .some((v) => String(v).toLowerCase().includes(term))
+                .some((v) => String(v).toLowerCase().includes(term)),
         );
     }, [qdns, qdnTableQuery]);
 
     const sortedQdns = useMemo(() => {
         const { field, direction } = qdnTableSort;
-        const dir = direction === 'asc' ? 1 : -1;
+        const dir = direction === "asc" ? 1 : -1;
         return [...filteredQdns].sort((a, b) => {
             let av = a[field];
             let bv = b[field];
-            if (field === 'created_at') {
+            if (field === "created_at") {
                 av = av ? new Date(av).getTime() : 0;
                 bv = bv ? new Date(bv).getTime() : 0;
                 return (av - bv) * dir;
             }
-            av = (av ?? '').toString().toLowerCase();
-            bv = (bv ?? '').toString().toLowerCase();
+            av = (av ?? "").toString().toLowerCase();
+            bv = (bv ?? "").toString().toLowerCase();
             if (av < bv) return -1 * dir;
             if (av > bv) return 1 * dir;
             return 0;
         });
     }, [filteredQdns, qdnTableSort]);
 
-    const qdnTablePageCount = Math.max(1, Math.ceil(sortedQdns.length / DASHBOARD_TABLE_PAGE_SIZE));
+    const qdnTablePageCount = Math.max(
+        1,
+        Math.ceil(sortedQdns.length / DASHBOARD_TABLE_PAGE_SIZE),
+    );
     const currentQdnTablePage = Math.min(qdnTablePage, qdnTablePageCount);
     const pagedQdns = sortedQdns.slice(
         (currentQdnTablePage - 1) * DASHBOARD_TABLE_PAGE_SIZE,
-        currentQdnTablePage * DASHBOARD_TABLE_PAGE_SIZE
+        currentQdnTablePage * DASHBOARD_TABLE_PAGE_SIZE,
     );
 
     // A new search term (or a fresh filter response swapping out `qdns`
@@ -235,7 +271,8 @@ export default function Dashboard({
     function sortQdnTableBy(field) {
         setQdnTableSort((s) => ({
             field,
-            direction: s.field === field && s.direction === 'asc' ? 'desc' : 'asc',
+            direction:
+                s.field === field && s.direction === "asc" ? "desc" : "asc",
         }));
     }
 
@@ -244,23 +281,43 @@ export default function Dashboard({
     return (
         <div className="qdn-page" style={{ maxWidth: 1400 }}>
             <Head title="QDN Dashboard" />
-            <BackLink href={route('dashboard')} label="Back to Main Dashboard" />
+            <BackLink
+                href={route("dashboard")}
+                label="Back to Main Dashboard"
+            />
             <h1>QDN Dashboard</h1>
 
             <div className="qdn-kpi-row">
                 <div className="qdn-kpi-card">
-                    <span className="qdn-kpi-value">{totalCount.toLocaleString()}</span>
+                    <span className="qdn-kpi-value">
+                        {totalCount.toLocaleString()}
+                    </span>
                     <span className="qdn-kpi-label">QDNs Matching Filters</span>
                 </div>
                 <div className="qdn-kpi-card">
-                    <span className="qdn-kpi-value">{safeCompliance.averageCompletion}%</span>
-                    <span className="qdn-kpi-label">Avg TELFORD Completion</span>
-                    <span className="qdn-kpi-sub">{safeCompliance.count.toLocaleString()} QDN{safeCompliance.count === 1 ? '' : 's'} scored</span>
+                    <span className="qdn-kpi-value">
+                        {safeCompliance.averageCompletion}%
+                    </span>
+                    <span className="qdn-kpi-label">
+                        Avg TELFORD Completion
+                    </span>
+                    <span className="qdn-kpi-sub">
+                        {safeCompliance.count.toLocaleString()} QDN
+                        {safeCompliance.count === 1 ? "" : "s"} scored
+                    </span>
                 </div>
                 <div className="qdn-kpi-card">
-                    <span className="qdn-kpi-value">{topParetoRow ? topParetoRow.count.toLocaleString() : '—'}</span>
+                    <span className="qdn-kpi-value">
+                        {topParetoRow
+                            ? topParetoRow.count.toLocaleString()
+                            : "—"}
+                    </span>
                     <span className="qdn-kpi-label">Top {groupByLabel}</span>
-                    <span className="qdn-kpi-sub">{topParetoRow ? topParetoRow.label : 'No data for current filters'}</span>
+                    <span className="qdn-kpi-sub">
+                        {topParetoRow
+                            ? topParetoRow.label
+                            : "No data for current filters"}
+                    </span>
                 </div>
             </div>
 
@@ -272,7 +329,9 @@ export default function Dashboard({
                         type="date"
                         value={form.date_from}
                         disabled={!!form.workweek}
-                        onChange={(e) => setForm({ ...form, date_from: e.target.value })}
+                        onChange={(e) =>
+                            setForm({ ...form, date_from: e.target.value })
+                        }
                     />
                 </div>
 
@@ -283,13 +342,19 @@ export default function Dashboard({
                         type="date"
                         value={form.date_to}
                         disabled={!!form.workweek}
-                        onChange={(e) => setForm({ ...form, date_to: e.target.value })}
+                        onChange={(e) =>
+                            setForm({ ...form, date_to: e.target.value })
+                        }
                     />
                 </div>
 
                 <div className="qdn-field">
                     <label htmlFor="workweek">Work Week</label>
-                    <select id="workweek" value={form.workweek} onChange={(e) => setWorkWeek(e.target.value)}>
+                    <select
+                        id="workweek"
+                        value={form.workweek}
+                        onChange={(e) => setWorkWeek(e.target.value)}
+                    >
                         <option value="">-- Any Work Week --</option>
                         {safeFilterOptions.workWeeks.map((w) => (
                             <option key={w.value} value={w.value}>
@@ -305,9 +370,13 @@ export default function Dashboard({
                         id="detection_area"
                         label="Detection Area"
                         placeholder="Any Detection Area"
-                        options={safeFilterOptions.detectionAreas.map((area) => ({ value: area, label: area }))}
+                        options={safeFilterOptions.detectionAreas.map(
+                            (area) => ({ value: area, label: area }),
+                        )}
                         selected={form.detection_area}
-                        onChange={(values) => setForm((f) => ({ ...f, detection_area: values }))}
+                        onChange={(values) =>
+                            setForm((f) => ({ ...f, detection_area: values }))
+                        }
                     />
                 </div>
 
@@ -317,9 +386,14 @@ export default function Dashboard({
                         id="nonconformity_id"
                         label="Non-Conformity"
                         placeholder="Any Non-Conformity"
-                        options={safeFilterOptions.nonconformities.map((n) => ({ value: n.id, label: n.nonconformity_name }))}
+                        options={safeFilterOptions.nonconformities.map((n) => ({
+                            value: n.id,
+                            label: n.nonconformity_name,
+                        }))}
                         selected={form.nonconformity_id}
-                        onChange={(values) => setForm((f) => ({ ...f, nonconformity_id: values }))}
+                        onChange={(values) =>
+                            setForm((f) => ({ ...f, nonconformity_id: values }))
+                        }
                     />
                 </div>
 
@@ -329,9 +403,14 @@ export default function Dashboard({
                         id="customer_id"
                         label="Customer"
                         placeholder="Any Customer"
-                        options={safeFilterOptions.customers.map((c) => ({ value: c.id, label: c.customer_name }))}
+                        options={safeFilterOptions.customers.map((c) => ({
+                            value: c.id,
+                            label: c.customer_name,
+                        }))}
                         selected={form.customer_id}
-                        onChange={(values) => setForm((f) => ({ ...f, customer_id: values }))}
+                        onChange={(values) =>
+                            setForm((f) => ({ ...f, customer_id: values }))
+                        }
                     />
                 </div>
 
@@ -341,9 +420,14 @@ export default function Dashboard({
                         id="failure_mode"
                         label="Failure Mode"
                         placeholder="Any Failure Mode"
-                        options={safeFilterOptions.failureModes.map((mode) => ({ value: mode, label: mode }))}
+                        options={safeFilterOptions.failureModes.map((mode) => ({
+                            value: mode,
+                            label: mode,
+                        }))}
                         selected={form.failure_mode}
-                        onChange={(values) => setForm((f) => ({ ...f, failure_mode: values }))}
+                        onChange={(values) =>
+                            setForm((f) => ({ ...f, failure_mode: values }))
+                        }
                     />
                 </div>
 
@@ -354,14 +438,17 @@ export default function Dashboard({
                     </button>
                 </div>
             </form>
-            <p className="qdn-hint">Check off one or more values in Detection Area, Non-Conformity, Customer, or Failure Mode, then Apply Filters.</p>
+            <p className="qdn-hint">
+                Check off one or more values in Detection Area, Non-Conformity,
+                Customer, or Failure Mode, then Apply Filters.
+            </p>
 
             <div className="qdn-checkbox-row qdn-dashboard-section">
                 {GROUP_BY_TABS.map((tab) => (
                     <button
                         key={tab.value}
                         type="button"
-                        className={`qdn-btn qdn-tab${groupBy === tab.value ? ' is-active' : ''}`}
+                        className={`qdn-btn qdn-tab${groupBy === tab.value ? " is-active" : ""}`}
                         onClick={() => setGroupBy(tab.value)}
                     >
                         {tab.label}
@@ -371,9 +458,15 @@ export default function Dashboard({
 
             <section className="qdn-dashboard-section">
                 <h2>
-                    {groupByLabel} Pareto — {totalCount.toLocaleString()} QDN{totalCount === 1 ? '' : 's'} matching filters
+                    {groupByLabel} Pareto — {totalCount.toLocaleString()} QDN
+                    {totalCount === 1 ? "" : "s"} matching filters
                 </h2>
-                <ParetoChart data={paretoData} valueLabel={groupBy === 'failure_mode' ? 'Occurrences' : 'QDNs'} />
+                <ParetoChart
+                    data={paretoData}
+                    valueLabel={
+                        groupBy === "failure_mode" ? "Occurrences" : "QDNs"
+                    }
+                />
             </section>
 
             <section className="qdn-dashboard-section">
@@ -391,7 +484,9 @@ export default function Dashboard({
                         <tbody>
                             {tableRows.length === 0 && (
                                 <tr>
-                                    <td colSpan={4}>No data for the current filters.</td>
+                                    <td colSpan={4}>
+                                        No data for the current filters.
+                                    </td>
                                 </tr>
                             )}
                             {tableRows.map((r) => (
@@ -420,16 +515,24 @@ export default function Dashboard({
             <section className="qdn-dashboard-section">
                 <h2>QDN Compliance Scorecard (TELFORD Standard)</h2>
                 <p className="qdn-hint">
-                    Rolled up across every QDN matching the filters above -- Preventive Action has no backing
-                    field in this app yet, so Block 4 and Question 9 below only average the elements that do
-                    exist; everything else, including Systemic/Horizontal Deployment (occurrence count of the
-                    same nonconformity), reflects real data.
+                    Rolled up across every QDN matching the filters above --
+                    Preventive Action has no backing field in this app yet, so
+                    Block 4 and Question 9 below only average the elements that
+                    do exist; everything else, including Systemic/Horizontal
+                    Deployment (occurrence count of the same nonconformity),
+                    reflects real data.
                 </p>
 
                 <div className="qdn-compliance-summary">
                     <div className="qdn-compliance-stat">
-                        <span className="qdn-compliance-stat-value">{safeCompliance.averageCompletion}%</span>
-                        <span className="qdn-compliance-stat-label">Average completion ({safeCompliance.count.toLocaleString()} QDN{safeCompliance.count === 1 ? '' : 's'} scored)</span>
+                        <span className="qdn-compliance-stat-value">
+                            {safeCompliance.averageCompletion}%
+                        </span>
+                        <span className="qdn-compliance-stat-label">
+                            Average completion (
+                            {safeCompliance.count.toLocaleString()} QDN
+                            {safeCompliance.count === 1 ? "" : "s"} scored)
+                        </span>
                     </div>
                 </div>
 
@@ -438,7 +541,7 @@ export default function Dashboard({
                         <button
                             key={tab.value}
                             type="button"
-                            className={`qdn-btn qdn-tab${complianceTab === tab.value ? ' is-active' : ''}`}
+                            className={`qdn-btn qdn-tab${complianceTab === tab.value ? " is-active" : ""}`}
                             onClick={() => setComplianceTab(tab.value)}
                         >
                             {tab.label}
@@ -446,54 +549,83 @@ export default function Dashboard({
                     ))}
                 </div>
 
-                {complianceTab === 'blocks' && (
+                {complianceTab === "blocks" && (
                     <div className="qdn-block-grid">
                         {safeCompliance.blockRollup.map((b) => (
                             <div key={b.block} className="qdn-block-tile">
-                                <span className="qdn-block-tile-name">{b.block}</span>
-                                <span className="qdn-block-tile-focus">{b.focus}</span>
-                                <span className="qdn-block-tile-percent">{b.percent}%</span>
+                                <span className="qdn-block-tile-name">
+                                    {b.block}
+                                </span>
+                                <span className="qdn-block-tile-focus">
+                                    {b.focus}
+                                </span>
+                                <span className="qdn-block-tile-percent">
+                                    {b.percent}%
+                                </span>
                             </div>
                         ))}
                     </div>
                 )}
 
-                {complianceTab === 'questions' && (
+                {complianceTab === "questions" && (
                     <div className="qdn-compliance-rates">
                         {safeCompliance.questionRollup.map((q) => (
                             <div key={q.no} className="qdn-compliance-bar-row">
                                 <span className="qdn-compliance-bar-label">
                                     Q{q.no}. {q.question}
-                                    {q.note && <span className="qdn-hint qdn-question-note"> — {q.note}</span>}
+                                    {q.note && (
+                                        <span className="qdn-hint qdn-question-note">
+                                            {" "}
+                                            — {q.note}
+                                        </span>
+                                    )}
                                 </span>
                                 <div className="qdn-compliance-bar-track">
-                                    <div className="qdn-compliance-bar-fill" style={{ width: `${q.percent}%` }} />
+                                    <div
+                                        className="qdn-compliance-bar-fill"
+                                        style={{ width: `${q.percent}%` }}
+                                    />
                                 </div>
-                                <span className="qdn-compliance-bar-value">{q.percent}%</span>
+                                <span className="qdn-compliance-bar-value">
+                                    {q.percent}%
+                                </span>
                             </div>
                         ))}
                     </div>
                 )}
 
-                {complianceTab === 'elements' && (
+                {complianceTab === "elements" && (
                     <div className="qdn-compliance-rates">
                         {safeCompliance.elementRates.map((r) => (
                             <div key={r.key} className="qdn-compliance-bar-row">
-                                <span className="qdn-compliance-bar-label">{r.label}</span>
+                                <span className="qdn-compliance-bar-label">
+                                    {r.label}
+                                </span>
                                 <div className="qdn-compliance-bar-track">
-                                    <div className="qdn-compliance-bar-fill" style={{ width: `${r.percent}%` }} />
+                                    <div
+                                        className="qdn-compliance-bar-fill"
+                                        style={{ width: `${r.percent}%` }}
+                                    />
                                 </div>
-                                <span className="qdn-compliance-bar-value">{r.percent}%</span>
+                                <span className="qdn-compliance-bar-value">
+                                    {r.percent}%
+                                </span>
                             </div>
                         ))}
                         <div className="qdn-compliance-bar-row">
-                            <span className="qdn-compliance-bar-label">9. Preventive Action</span>
-                            <span className="qdn-compliance-badge qdn-compliance-badge-na">N/A — not captured</span>
+                            <span className="qdn-compliance-bar-label">
+                                9. Preventive Action
+                            </span>
+                            <span className="qdn-compliance-badge qdn-compliance-badge-na">
+                                N/A — not captured
+                            </span>
                         </div>
                     </div>
                 )}
 
-                <p className="qdn-hint">Jump straight to a paginated detail page:</p>
+                <p className="qdn-hint">
+                    Jump straight to a paginated detail page:
+                </p>
                 <TelfordTabs active={null} />
             </section>
 
@@ -501,7 +633,8 @@ export default function Dashboard({
                 <h2>QDNs Matching Filters</h2>
                 {qdns.length >= 500 && (
                     <p className="qdn-hint">
-                        Showing the 500 most recent matches. For the full paginated/sortable/searchable list, use{' '}
+                        Showing the 500 most recent matches. For the full
+                        paginated/sortable/searchable list, use{" "}
                         <Link href="/qdn/records">QDN Records</Link>.
                     </p>
                 )}
@@ -511,13 +644,14 @@ export default function Dashboard({
                         <Search size={14} className="qdn-emp-search-icon" />
                         <input
                             type="text"
-                            placeholder="Search QDN No, customer, device, area..."
+                            placeholder="Search QDN No, lot ID, customer, device, area..."
                             value={qdnTableQuery}
                             onChange={(e) => setQdnTableQuery(e.target.value)}
                         />
                     </div>
                     <span className="qdn-table-count">
-                        {sortedQdns.length.toLocaleString()} of {qdns.length.toLocaleString()} shown
+                        {sortedQdns.length.toLocaleString()} of{" "}
+                        {qdns.length.toLocaleString()} shown
                     </span>
                 </div>
 
@@ -526,7 +660,12 @@ export default function Dashboard({
                         <thead>
                             <tr>
                                 {DASHBOARD_TABLE_COLUMNS.map((col) => (
-                                    <DashboardSortableHeader key={col.field} col={col} sort={qdnTableSort} onSort={sortQdnTableBy} />
+                                    <DashboardSortableHeader
+                                        key={col.field}
+                                        col={col}
+                                        sort={qdnTableSort}
+                                        onSort={sortQdnTableBy}
+                                    />
                                 ))}
                                 <th>Action</th>
                             </tr>
@@ -534,28 +673,51 @@ export default function Dashboard({
                         <tbody>
                             {pagedQdns.length === 0 && (
                                 <tr>
-                                    <td colSpan={DASHBOARD_TABLE_COLUMNS.length + 1}>
-                                        {qdns.length === 0 ? 'No QDNs match these filters.' : 'No rows match your search.'}
+                                    <td
+                                        colSpan={
+                                            DASHBOARD_TABLE_COLUMNS.length + 1
+                                        }
+                                    >
+                                        {qdns.length === 0
+                                            ? "No QDNs match these filters."
+                                            : "No rows match your search."}
                                     </td>
                                 </tr>
                             )}
                             {pagedQdns.map((q) => (
                                 <tr key={q.id}>
                                     <td>{q.qdn_no}</td>
+                                    <td>{q.lot_id || "—"}</td>
                                     <td>{q.customer_name}</td>
                                     <td>{q.device_name}</td>
                                     <td>{q.detection_area}</td>
                                     <td>{q.nonconformity_name}</td>
                                     <td>
-                                        <ClassificationBadge classification={q.classification} />
+                                        <ClassificationBadge
+                                            classification={q.classification}
+                                        />
                                     </td>
                                     <td>
-                                        <StatusBadge status={q.status} label={q.status_label} />
+                                        <StatusBadge
+                                            status={q.status}
+                                            label={q.status_label}
+                                        />
                                     </td>
-                                    <td>{q.issued_department ?? '—'}</td>
-                                    <td>{q.created_at ? new Date(q.created_at).toLocaleString() : '—'}</td>
+                                    <td>{q.issued_department ?? "—"}</td>
                                     <td>
-                                        <Link href={`/qdn/records/${q.id}`} className="qdn-icon-link" title="View" aria-label="View">
+                                        {q.created_at
+                                            ? new Date(
+                                                  q.created_at,
+                                              ).toLocaleString()
+                                            : "—"}
+                                    </td>
+                                    <td>
+                                        <Link
+                                            href={`/qdn/records/${q.id}`}
+                                            className="qdn-icon-link"
+                                            title="View"
+                                            aria-label="View"
+                                        >
                                             <Eye size={16} />
                                         </Link>
                                     </td>
@@ -583,11 +745,19 @@ export default function Dashboard({
 // already sitting in the page's props.
 function DashboardSortableHeader({ col, sort, onSort }) {
     const isActive = sort.field === col.field;
-    const Icon = isActive ? (sort.direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+    const Icon = isActive
+        ? sort.direction === "asc"
+            ? ArrowUp
+            : ArrowDown
+        : ArrowUpDown;
 
     return (
         <th>
-            <button type="button" className="qdn-sort-btn" onClick={() => onSort(col.field)}>
+            <button
+                type="button"
+                className="qdn-sort-btn"
+                onClick={() => onSort(col.field)}
+            >
                 {col.label}
                 <Icon size={13} />
             </button>
@@ -598,7 +768,13 @@ function DashboardSortableHeader({ col, sort, onSort }) {
 // Client-side counterpart to Records/Index.jsx's Pagination -- same
 // markup/classes, but pages over an in-memory array via onPageChange
 // instead of following a Laravel paginator's page URLs.
-function DashboardLocalPagination({ page, pageCount, pageSize, total, onPageChange }) {
+function DashboardLocalPagination({
+    page,
+    pageCount,
+    pageSize,
+    total,
+    onPageChange,
+}) {
     if (pageCount <= 1) {
         return null;
     }
@@ -633,7 +809,7 @@ function DashboardLocalPagination({ page, pageCount, pageSize, total, onPageChan
                     <button
                         key={p}
                         type="button"
-                        className={`qdn-pagination-link${p === page ? ' is-active' : ''}`}
+                        className={`qdn-pagination-link${p === page ? " is-active" : ""}`}
                         onClick={() => onPageChange(p)}
                     >
                         {p}

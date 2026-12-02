@@ -66,6 +66,7 @@ export default function CrossApprovalIndex({
                     <thead>
                         <tr>
                             <th>QDN No</th>
+                            <th>Lot ID</th>
                             <th>Issued Department</th>
                             <th>Classification</th>
                             <th>Approvals</th>
@@ -89,6 +90,7 @@ export default function CrossApprovalIndex({
                                         <td>
                                             <strong>{q.qdn_no}</strong>
                                         </td>
+                                        <td>{q.lot_id || "—"}</td>
                                         <td>{q.issued_department ?? "—"}</td>
                                         <td>
                                             <ClassificationBadge

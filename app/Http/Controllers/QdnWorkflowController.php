@@ -47,6 +47,7 @@ class QdnWorkflowController extends Controller
     private const SUMMARY_COLUMNS = [
         'id',
         'qdn_no',
+        'lot_id',
         'customer_name',
         'device_name',
         'classification',

@@ -7,6 +7,12 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreQdnRequest extends FormRequest
 {
+    /**
+     * Value of the "N/A" option in Create QDN's Machine No dropdown.
+     * QdnController@store saves it as machine_id NULL, machine_num "N/A".
+     */
+    public const MACHINE_NA = 'NA';
+
     public function authorize(): bool
     {
         return true; // wire up auth/role checks once SSO is integrated
@@ -48,7 +54,15 @@ class StoreQdnRequest extends FormRequest
             'lot_id' => [$isOthers ? 'nullable' : 'required', 'string', 'max:100'],
             'lot_qty' => [$isOthers ? 'nullable' : 'required', 'integer', 'min:1'],
             'device_name' => [$isOthers ? 'nullable' : 'required', 'string', 'max:150'],
-            'machine_id' => [$isOthers ? 'nullable' : 'required', 'integer'],
+            // A machine id from machine_list, or "NA" for the N/A option.
+            'machine_id' => [
+                $isOthers ? 'nullable' : 'required',
+                function ($attribute, $value, $fail) {
+                    if ($value !== self::MACHINE_NA && !ctype_digit((string) $value)) {
+                        $fail('Select a machine or N/A.');
+                    }
+                },
+            ],
             'location_id' => ['required', 'integer'],
             'detected_at' => ['required', 'date'],
             'nonconformity_id' => ['required', 'integer'],

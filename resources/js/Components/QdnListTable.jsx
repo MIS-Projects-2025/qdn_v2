@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link } from "@inertiajs/react";
 
 /**
  * Shared table for every workflow stage's Index page (Qdn/Rca/Index,
@@ -17,23 +17,24 @@ import { Link } from '@inertiajs/react';
  */
 export default function QdnListTable({
     qdns,
-    dateLabel = 'Date',
-    dateField = 'created_at',
+    dateLabel = "Date",
+    dateField = "created_at",
     actionLabel,
     actionHref,
     actionIcon: ActionIcon,
-    emptyLabel = 'No records found.',
+    emptyLabel = "No records found.",
     showStatus = false,
 }) {
-    const columnCount = 5 + (showStatus ? 1 : 0) + (actionLabel ? 1 : 0);
+    const columnCount = 6 + (showStatus ? 1 : 0) + (actionLabel ? 1 : 0);
 
     return (
         <table className="qdn-table">
             <thead>
                 <tr>
                     <th>QDN No</th>
+                    <th>Lot ID</th>
                     <th>Customer</th>
-                    <th>Device</th>
+                    <th>Device Name</th>
                     <th>Classification</th>
                     {showStatus && <th>Status</th>}
                     <th>{dateLabel}</th>
@@ -49,20 +50,31 @@ export default function QdnListTable({
                 {qdns.map((q) => (
                     <tr key={q.id}>
                         <td>{q.qdn_no}</td>
+                        <td>{q.lot_id || "—"}</td>
                         <td>{q.customer_name}</td>
                         <td>{q.device_name}</td>
                         <td>{q.classification}</td>
                         {showStatus && <td>{q.status_label ?? q.status}</td>}
-                        <td>{q[dateField] ? new Date(q[dateField]).toLocaleString() : '—'}</td>
+                        <td>
+                            {q[dateField]
+                                ? new Date(q[dateField]).toLocaleString()
+                                : "—"}
+                        </td>
                         {actionLabel && (
                             <td>
                                 <Link
                                     href={actionHref(q)}
-                                    className={ActionIcon ? 'qdn-icon-link' : undefined}
+                                    className={
+                                        ActionIcon ? "qdn-icon-link" : undefined
+                                    }
                                     title={actionLabel}
                                     aria-label={actionLabel}
                                 >
-                                    {ActionIcon ? <ActionIcon size={16} /> : actionLabel}
+                                    {ActionIcon ? (
+                                        <ActionIcon size={16} />
+                                    ) : (
+                                        actionLabel
+                                    )}
                                 </Link>
                             </td>
                         )}

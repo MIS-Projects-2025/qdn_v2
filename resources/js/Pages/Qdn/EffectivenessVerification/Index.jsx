@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Head, Link, router } from '@inertiajs/react';
-import { Search } from 'lucide-react';
-import BackLink from '@/Components/BackLink';
-import TelfordTabs from '@/Components/TelfordTabs';
+import { useState } from "react";
+import { Head, Link, router } from "@inertiajs/react";
+import { Search } from "lucide-react";
+import BackLink from "@/Components/BackLink";
+import TelfordTabs from "@/Components/TelfordTabs";
 
 /**
  * Effectiveness Verification -- mirrors the Excel tab of the same name.
@@ -17,13 +17,19 @@ import TelfordTabs from '@/Components/TelfordTabs';
  * verification_date, closure_recommendation}), filters ({q, result_met})
  */
 export default function EffectivenessVerificationIndex({ rows, filters = {} }) {
-    const [q, setQ] = useState(filters.q ?? '');
-    const [resultMet, setResultMet] = useState(filters.result_met ?? '');
+    const [q, setQ] = useState(filters.q ?? "");
+    const [resultMet, setResultMet] = useState(filters.result_met ?? "");
 
     function applyFilters(overrides = {}) {
         const payload = { q, result_met: resultMet, ...overrides };
-        const params = Object.fromEntries(Object.entries(payload).filter(([, v]) => v !== '' && v != null));
-        router.get('/qdn/effectiveness-verification', params, { preserveState: true, preserveScroll: true, replace: true });
+        const params = Object.fromEntries(
+            Object.entries(payload).filter(([, v]) => v !== "" && v != null),
+        );
+        router.get("/qdn/effectiveness-verification", params, {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+        });
     }
 
     function handleSubmit(e) {
@@ -38,22 +44,40 @@ export default function EffectivenessVerificationIndex({ rows, filters = {} }) {
             <h1>Effectiveness Verification</h1>
             <TelfordTabs active="/qdn/effectiveness-verification" />
             <p className="qdn-hint">
-                Every QDN that has reached QA Verification, newest first. Baseline Result, Target/Acceptance Criteria,
-                and Monitoring Period are shown per the standard's format but aren't captured by this app yet -- see
-                the Dashboard's Compliance rollup for the full list of schema gaps.
+                Every QDN that has reached QA Verification, newest first.
+                Baseline Result, Target/Acceptance Criteria, and Monitoring
+                Period are shown per the standard's format but aren't captured
+                by this app yet -- see the Dashboard's Compliance rollup for the
+                full list of schema gaps.
             </p>
 
-            <form onSubmit={handleSubmit} className="qdn-records-filters" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+            <form
+                onSubmit={handleSubmit}
+                className="qdn-records-filters"
+                style={{
+                    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                }}
+            >
                 <div className="qdn-field">
-                    <label htmlFor="q">Search QDN No</label>
+                    <label htmlFor="q">Search QDN No / Lot ID</label>
                     <div className="qdn-emp-search-input-wrap">
                         <Search size={14} className="qdn-emp-search-icon" />
-                        <input id="q" type="text" placeholder="2026-0000001" value={q} onChange={(e) => setQ(e.target.value)} />
+                        <input
+                            id="q"
+                            type="text"
+                            placeholder="2026-0000001"
+                            value={q}
+                            onChange={(e) => setQ(e.target.value)}
+                        />
                     </div>
                 </div>
                 <div className="qdn-field">
                     <label htmlFor="result_met">Result Met?</label>
-                    <select id="result_met" value={resultMet} onChange={(e) => setResultMet(e.target.value)}>
+                    <select
+                        id="result_met"
+                        value={resultMet}
+                        onChange={(e) => setResultMet(e.target.value)}
+                    >
                         <option value="">-- All --</option>
                         <option value="yes">Yes</option>
                         <option value="no">No</option>
@@ -72,6 +96,7 @@ export default function EffectivenessVerificationIndex({ rows, filters = {} }) {
                     <thead>
                         <tr>
                             <th>QDN No</th>
+                            <th>Lot ID</th>
                             <th>Problem / KPI</th>
                             <th>Baseline Result</th>
                             <th>Target / Acceptance Criteria</th>
@@ -86,20 +111,35 @@ export default function EffectivenessVerificationIndex({ rows, filters = {} }) {
                     <tbody>
                         {rows.data.length === 0 && (
                             <tr>
-                                <td colSpan={10}>No QDNs have reached QA Verification yet.</td>
+                                <td colSpan={11}>
+                                    No QDNs have reached QA Verification yet.
+                                </td>
                             </tr>
                         )}
                         {rows.data.map((row) => (
                             <tr key={row.id}>
                                 <td>{row.qdn_no}</td>
-                                <td>{row.problem_kpi ?? '—'}</td>
+                                <td>{row.lot_id || "—"}</td>
+                                <td>{row.problem_kpi ?? "—"}</td>
                                 <td>—</td>
                                 <td>—</td>
                                 <td>—</td>
-                                <td>{row.post_action_result ?? '—'}</td>
-                                <td>{row.result_met === 'yes' ? 'Yes' : row.result_met === 'no' ? 'No' : '—'}</td>
-                                <td>{row.verified_by ?? '—'}</td>
-                                <td>{row.verification_date ? new Date(row.verification_date).toLocaleString() : '—'}</td>
+                                <td>{row.post_action_result ?? "—"}</td>
+                                <td>
+                                    {row.result_met === "yes"
+                                        ? "Yes"
+                                        : row.result_met === "no"
+                                          ? "No"
+                                          : "—"}
+                                </td>
+                                <td>{row.verified_by ?? "—"}</td>
+                                <td>
+                                    {row.verification_date
+                                        ? new Date(
+                                              row.verification_date,
+                                          ).toLocaleString()
+                                        : "—"}
+                                </td>
                                 <td>{row.closure_recommendation}</td>
                             </tr>
                         ))}
@@ -120,7 +160,8 @@ function Pagination({ paginator }) {
     return (
         <div className="qdn-pagination">
             <span className="qdn-pagination-summary">
-                Showing {paginator.from ?? 0}–{paginator.to ?? 0} of {paginator.total}
+                Showing {paginator.from ?? 0}–{paginator.to ?? 0} of{" "}
+                {paginator.total}
             </span>
             <div className="qdn-pagination-links">
                 {paginator.links.map((link, i) => (
@@ -133,7 +174,12 @@ function Pagination({ paginator }) {
 
 function PaginationLink({ link }) {
     if (!link.url) {
-        return <span className="qdn-pagination-link is-disabled" dangerouslySetInnerHTML={{ __html: link.label }} />;
+        return (
+            <span
+                className="qdn-pagination-link is-disabled"
+                dangerouslySetInnerHTML={{ __html: link.label }}
+            />
+        );
     }
 
     return (
@@ -141,7 +187,7 @@ function PaginationLink({ link }) {
             href={link.url}
             preserveState
             preserveScroll
-            className={`qdn-pagination-link${link.active ? ' is-active' : ''}`}
+            className={`qdn-pagination-link${link.active ? " is-active" : ""}`}
             dangerouslySetInnerHTML={{ __html: link.label }}
         />
     );

@@ -64,14 +64,14 @@ class DashboardController extends Controller
         return Qdn::query()->where(function ($q) use ($empId, $name) {
             $q->where('issued_by_employee_id', $empId);
             if ($name) {
-                $q->orWhere(fn ($old) => $old->whereNull('issued_by_employee_id')->where('issued_by', $name));
+                $q->orWhere(fn($old) => $old->whereNull('issued_by_employee_id')->where('issued_by', $name));
             }
         });
     }
 
     private function personalStats(string $empId): array
     {
-        $base = fn () => $this->issuedTo($empId);
+        $base = fn() => $this->issuedTo($empId);
 
         $byNonconformity = $base()
             ->selectRaw("COALESCE(nonconformity_name, 'Unspecified') as label, COUNT(*) as total")
@@ -89,7 +89,7 @@ class DashboardController extends Controller
         $monthly = $base()
             ->where('created_at', '>=', $start)
             ->get(['created_at'])
-            ->countBy(fn ($q) => $q->created_at->format('Y-m'));
+            ->countBy(fn($q) => $q->created_at->format('Y-m'));
 
         $months = collect(range(0, self::MONTHS - 1))->map(function ($i) use ($start, $monthly) {
             $m = $start->copy()->addMonths($i);
@@ -100,7 +100,7 @@ class DashboardController extends Controller
             ->latest('created_at')->latest('id')
             ->limit(10)
             ->get(['id', 'qdn_no', 'nonconformity_name', 'classification', 'status', 'created_at'])
-            ->map(fn (Qdn $q) => [
+            ->map(fn(Qdn $q) => [
                 'id' => $q->id,
                 'qdn_no' => $q->qdn_no,
                 'nonconformity' => $q->nonconformity_name,
@@ -131,11 +131,12 @@ class DashboardController extends Controller
     {
         $query = Qdn::query()
             ->whereIn('status', Qdn::DEPARTMENT_VISIBLE_STATUSES)
-            ->whereHas('validation', fn ($q) => $q->whereIn('issued_to_employee_id', $approvees));
+            ->whereHas('validation', fn($q) => $q->whereIn('issued_to_employee_id', $approvees));
 
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
                 $q->where('qdn_no', 'like', "%{$search}%")
+                    ->orWhere('lot_id', 'like', "%{$search}%")
                     ->orWhere('detection_area', 'like', "%{$search}%")
                     ->orWhere('nonconformity_name', 'like', "%{$search}%");
             });
@@ -153,9 +154,10 @@ class DashboardController extends Controller
         return $query->latest('created_at')->latest('id')
             ->paginate(15, ['id', 'qdn_no', 'detection_area', 'nonconformity_name', 'classification', 'status', 'created_at'])
             ->withQueryString()
-            ->through(fn (Qdn $q) => [
+            ->through(fn(Qdn $q) => [
                 'id' => $q->id,
                 'qdn_no' => $q->qdn_no,
+                'lot_id' => $q->lot_id,
                 'detection_area' => $q->detection_area,
                 'nonconformity' => $q->nonconformity_name,
                 'classification' => $q->classification,
