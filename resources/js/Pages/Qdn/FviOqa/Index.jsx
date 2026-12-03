@@ -20,6 +20,15 @@ const TABS = [
 ];
 
 // Sortable headings: field = FviOqaController::SORTABLE key (null = not sortable).
+// Same size for the three filter-panel buttons (<button> and <a> otherwise
+// get different default font sizes, so Export looked bigger).
+const PANEL_BTN = {
+    fontSize: "0.875rem",
+    lineHeight: 1.25,
+    padding: "9px 18px",
+    whiteSpace: "nowrap",
+};
+
 const COLUMNS = [
     { field: "photos_count", label: "Photo" },
     { field: "qdn_no", label: "QDN No" },
@@ -198,15 +207,32 @@ export default function FviOqaIndex({
                         }
                     />
                 </div>
-                <div className="qdn-field">
-                    <label>&nbsp;</label>
-                    <div style={{ display: "flex", gap: 8 }}>
-                        <button type="submit" className="qdn-btn">
+                {/* Buttons get their own full-width row so all three always fit
+                    inside the panel (a single 180px grid cell overflowed). */}
+                <div className="qdn-field" style={{ gridColumn: "1 / -1" }}>
+                    <div
+                        style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: 8,
+                            alignItems: "center",
+                            justifyContent: "flex-end",
+                        }}
+                    >
+                        <button
+                            type="submit"
+                            className="qdn-btn"
+                            style={{
+                                ...PANEL_BTN,
+                                border: "1px solid #1d4ed8",
+                            }}
+                        >
                             Apply Filters
                         </button>
                         <button
                             type="button"
                             className="qdn-btn qdn-btn-secondary"
+                            style={PANEL_BTN}
                             onClick={reset}
                         >
                             Reset
@@ -214,14 +240,15 @@ export default function FviOqaIndex({
                         {/* Plain <a> (not Inertia Link) so the browser downloads the file. */}
                         <a
                             className="qdn-btn qdn-tab"
+                            style={{
+                                ...PANEL_BTN,
+                                ...(total === 0
+                                    ? { opacity: 0.5, pointerEvents: "none" }
+                                    : {}),
+                            }}
                             href={total === 0 ? undefined : exportUrl()}
                             aria-disabled={total === 0}
                             title="Download every row matching the applied filters"
-                            style={
-                                total === 0
-                                    ? { opacity: 0.5, pointerEvents: "none" }
-                                    : undefined
-                            }
                         >
                             <Download
                                 size={14}

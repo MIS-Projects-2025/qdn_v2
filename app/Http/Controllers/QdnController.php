@@ -350,45 +350,67 @@ class QdnController extends Controller
             $query->whereHas('rcaCauses', fn($q) => $q->whereIn('defect_source_name', $failureModes));
         }
 
-        // Captured before the aggregate query below reshapes a clone with
-        // its own select()/groupBy() -- both the record list and the
-        // Pareto counts need to start from this same filtered set.
-        $baseQuery = clone $query;
+        // "QDNs Matching Filters" is split into three tabs: Open (still
+        // moving through the workflow), Closed (STATUS_CLOSED, i.e. QA
+        // verified) and Invalid (PE rejected it, or PE's post-RCA
+        // disposition was Invalid). Same buckets as QDN Records'
+        // RECORDS_STATUS_GROUPS, so a QDN never shows on two tabs.
+        $allFiltered = clone $query;
+        $invalidStatuses = self::RECORDS_STATUS_GROUPS['invalid'];
 
-        // The QDNs behind these numbers -- capped at 500 rather than
-        // paginated, since this is "what's behind the chart," not a
-        // browsing view (that's Records). Same summary columns as the
-        // Dashboard's old lists / Records' table.
-        $qdns = (clone $baseQuery)
-            ->orderByDesc('created_at')
-            ->limit(500)
-            ->get([
-                'id',
-                'qdn_no',
-                'lot_id',
-                'customer_name',
-                'device_name',
-                'detection_area',
-                'nonconformity_name',
-                'classification',
-                'status',
-                'issued_department',
-                'created_at',
-            ])
-            ->map(fn(Qdn $qdn) => [
-                'id' => $qdn->id,
-                'qdn_no' => $qdn->qdn_no,
-                'lot_id' => $qdn->lot_id,
-                'customer_name' => $qdn->customer_name,
-                'device_name' => $qdn->device_name,
-                'detection_area' => $qdn->detection_area,
-                'nonconformity_name' => $qdn->nonconformity_name,
-                'classification' => $qdn->classification,
-                'status' => $qdn->status,
-                'status_label' => $qdn->statusLabel(),
-                'issued_department' => $qdn->issued_department,
-                'created_at' => $qdn->created_at,
-            ]);
+        // Invalid QDNs aren't real defects, so they're left out of the
+        // Pareto, the TELFORD compliance scorecard and the headline count.
+        // Closed QDNs stay in: they're genuine defects that were fixed.
+        // Everything below that reads $baseQuery therefore excludes Invalid.
+        $baseQuery = (clone $allFiltered)->whereNotIn('status', $invalidStatuses);
+
+        // The QDNs behind these numbers -- capped at 500 per tab rather
+        // than paginated, since this is "what's behind the chart," not a
+        // browsing view (that's Records).
+        $columns = [
+            'id',
+            'qdn_no',
+            'lot_id',
+            'customer_name',
+            'device_name',
+            'detection_area',
+            'nonconformity_name',
+            'classification',
+            'status',
+            'issued_department',
+            'created_at',
+        ];
+        $mapRow = fn(Qdn $qdn) => [
+            'id' => $qdn->id,
+            'qdn_no' => $qdn->qdn_no,
+            'lot_id' => $qdn->lot_id,
+            'customer_name' => $qdn->customer_name,
+            'device_name' => $qdn->device_name,
+            'detection_area' => $qdn->detection_area,
+            'nonconformity_name' => $qdn->nonconformity_name,
+            'classification' => $qdn->classification,
+            'status' => $qdn->status,
+            'status_label' => $qdn->statusLabel(),
+            'issued_department' => $qdn->issued_department,
+            'created_at' => $qdn->created_at,
+        ];
+        $tabStatuses = [
+            'open' => self::RECORDS_STATUS_GROUPS['pending'],
+            'closed' => self::RECORDS_STATUS_GROUPS['valid'],
+            'invalid' => $invalidStatuses,
+        ];
+        $qdnTabs = [];
+        $qdnTabCounts = [];
+        foreach ($tabStatuses as $tab => $statuses) {
+            $tabQuery = (clone $allFiltered)->whereIn('status', $statuses);
+            $qdnTabCounts[$tab] = (clone $tabQuery)->count();
+            $qdnTabs[$tab] = $tabQuery
+                ->orderByDesc('created_at')
+                ->limit(500)
+                ->get($columns)
+                ->map($mapRow)
+                ->values();
+        }
 
         $compliance = $this->buildComplianceRollup($baseQuery);
 
@@ -421,7 +443,8 @@ class QdnController extends Controller
         return Inertia::render('Qdn/Dashboard', [
             'groupBy' => $groupBy,
             'paretoData' => $paretoData,
-            'qdns' => $qdns,
+            'qdnTabs' => $qdnTabs,
+            'qdnTabCounts' => $qdnTabCounts,
             'compliance' => $compliance,
             'totalCount' => $baseQuery->count(),
             'filters' => $request->only([

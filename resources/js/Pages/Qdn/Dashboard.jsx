@@ -15,6 +15,15 @@ import MultiSelectDropdown from "@/Components/MultiSelectDropdown";
 // filter/sort. QDN Records is still the place for a true server-side
 // paginated/searchable browse of the whole table.
 const DASHBOARD_TABLE_PAGE_SIZE = 25;
+const NO_ROWS = [];
+
+// Tabs over "QDNs Matching Filters" -- mirror QdnController::dashboard()'s
+// $tabStatuses (same buckets as QDN Records' Pending / Valid / Invalid).
+const QDN_LIST_TABS = [
+    { value: "open", label: "Open" },
+    { value: "closed", label: "Closed" },
+    { value: "invalid", label: "Invalid" },
+];
 
 const DASHBOARD_TABLE_COLUMNS = [
     { field: "qdn_no", label: "QDN No" },
@@ -110,7 +119,8 @@ function toArray(v) {
 export default function Dashboard({
     groupBy,
     paretoData = [],
-    qdns = [],
+    qdnTabs = {},
+    qdnTabCounts = {},
     compliance,
     totalCount = 0,
     filters = {},
@@ -212,6 +222,8 @@ export default function Dashboard({
         direction: "desc",
     });
     const [qdnTablePage, setQdnTablePage] = useState(1);
+    const [qdnListTab, setQdnListTab] = useState("open");
+    const qdns = qdnTabs[qdnListTab] ?? NO_ROWS;
 
     const filteredQdns = useMemo(() => {
         const term = qdnTableQuery.trim().toLowerCase();
@@ -266,7 +278,7 @@ export default function Dashboard({
     // snap back to page 1 rather than showing an empty page.
     useEffect(() => {
         setQdnTablePage(1);
-    }, [qdnTableQuery, qdns]);
+    }, [qdnTableQuery, qdns, qdnListTab]);
 
     function sortQdnTableBy(field) {
         setQdnTableSort((s) => ({
@@ -293,6 +305,10 @@ export default function Dashboard({
                         {totalCount.toLocaleString()}
                     </span>
                     <span className="qdn-kpi-label">QDNs Matching Filters</span>
+                    <span className="qdn-kpi-sub">
+                        Excludes {(qdnTabCounts.invalid ?? 0).toLocaleString()}{" "}
+                        invalid
+                    </span>
                 </div>
                 <div className="qdn-kpi-card">
                     <span className="qdn-kpi-value">
@@ -631,10 +647,23 @@ export default function Dashboard({
 
             <section className="qdn-dashboard-section">
                 <h2>QDNs Matching Filters</h2>
+                <div className="qdn-checkbox-row">
+                    {QDN_LIST_TABS.map((tab) => (
+                        <button
+                            key={tab.value}
+                            type="button"
+                            className={`qdn-btn qdn-tab${qdnListTab === tab.value ? " is-active" : ""}`}
+                            onClick={() => setQdnListTab(tab.value)}
+                        >
+                            {tab.label} (
+                            {(qdnTabCounts[tab.value] ?? 0).toLocaleString()})
+                        </button>
+                    ))}
+                </div>
                 {qdns.length >= 500 && (
                     <p className="qdn-hint">
-                        Showing the 500 most recent matches. For the full
-                        paginated/sortable/searchable list, use{" "}
+                        Showing the 500 most recent matches on this tab. For the
+                        full paginated/sortable/searchable list, use{" "}
                         <Link href="/qdn/records">QDN Records</Link>.
                     </p>
                 )}
@@ -679,7 +708,7 @@ export default function Dashboard({
                                         }
                                     >
                                         {qdns.length === 0
-                                            ? "No QDNs match these filters."
+                                            ? `No ${QDN_LIST_TABS.find((t) => t.value === qdnListTab)?.label.toLowerCase()} QDNs match these filters.`
                                             : "No rows match your search."}
                                     </td>
                                 </tr>
