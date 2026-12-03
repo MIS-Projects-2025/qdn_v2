@@ -13,6 +13,9 @@ class FviOqaListTest extends TestCase
     {
         parent::setUp();
         DashboardTest::makeQdnTables();
+        if (!Schema::hasColumn('qdns', 'lot_qty')) {
+            Schema::table('qdns', fn(Blueprint $t) => $t->unsignedInteger('lot_qty')->nullable());
+        }
         if (!Schema::hasTable('qdn_photos')) {
             Schema::create('qdn_photos', function (Blueprint $t) {
                 $t->id();
@@ -53,17 +56,51 @@ class FviOqaListTest extends TestCase
             ->where('qdns.data.0.thumbnail', null));
     }
 
+    public function test_open_closed_invalid_tabs(): void
+    {
+        $this->makeQdn(['qdn_no' => 'Q-O1', 'detection_area' => 'FVI', 'status' => 'pending_pe']);
+        $this->makeQdn(['qdn_no' => 'Q-O2', 'detection_area' => 'OQA', 'status' => 'for_dept_rca']);
+        $this->makeQdn(['qdn_no' => 'Q-C1', 'detection_area' => 'OQA', 'status' => 'closed']);
+        $this->makeQdn(['qdn_no' => 'Q-I1', 'detection_area' => 'FVI', 'status' => 'invalid']);
+        $this->makeQdn(['qdn_no' => 'Q-I2', 'detection_area' => 'OQA', 'status' => 'invalid_disposition']);
+        $this->makeQdn(['qdn_no' => 'Q-X', 'detection_area' => 'Wire Bond', 'status' => 'closed']);
+
+        // Open is the default and leaves out closed / invalid.
+        $this->get('/qdn/fvi-oqa')->assertOk()->assertInertia(fn($p) => $p
+            ->where('filters.state', 'open')
+            ->where('stateCounts', ['open' => 2, 'closed' => 1, 'invalid' => 2])
+            ->where('counts', ['all' => 2, 'fvi' => 1, 'oqa' => 1])
+            ->has('qdns.data', 2)
+            ->has('statusOptions', 8));
+
+        $this->get('/qdn/fvi-oqa?state=closed')->assertInertia(fn($p) => $p
+            ->has('qdns.data', 1)
+            ->where('qdns.data.0.qdn_no', 'Q-C1')
+            ->where('counts', ['all' => 1, 'fvi' => 0, 'oqa' => 1]));
+
+        // Area tab narrows the state counts too.
+        $this->get('/qdn/fvi-oqa?state=invalid&area=oqa')->assertInertia(fn($p) => $p
+            ->has('qdns.data', 1)
+            ->where('qdns.data.0.qdn_no', 'Q-I2')
+            ->where('stateCounts', ['open' => 1, 'closed' => 1, 'invalid' => 1]));
+    }
+
     public function test_status_filter_and_sorting(): void
     {
-        $this->makeQdn(['qdn_no' => 'Q-B', 'detection_area' => 'OQA', 'status' => 'closed', 'customer_name' => 'Beta']);
+        $this->makeQdn(['qdn_no' => 'Q-B', 'detection_area' => 'OQA', 'status' => 'for_dept_rca', 'customer_name' => 'Beta']);
         $this->makeQdn(['qdn_no' => 'Q-A', 'detection_area' => 'FVI', 'status' => 'pending_pe', 'customer_name' => 'Alpha']);
-        $this->makeQdn(['qdn_no' => 'Q-C', 'detection_area' => 'OQA', 'status' => 'closed', 'customer_name' => 'Gamma']);
+        $this->makeQdn(['qdn_no' => 'Q-C', 'detection_area' => 'OQA', 'status' => 'for_dept_rca', 'customer_name' => 'Gamma']);
 
-        $this->get('/qdn/fvi-oqa?status=closed')->assertOk()->assertInertia(fn($p) => $p
+        $this->get('/qdn/fvi-oqa?status=for_dept_rca')->assertOk()->assertInertia(fn($p) => $p
             ->where('counts', ['all' => 2, 'fvi' => 0, 'oqa' => 2])
+            ->where('stateCounts.open', 2)
             ->has('qdns.data', 2)
-            ->where('filters.status', 'closed')
-            ->has('statusOptions'));
+            ->where('filters.status', 'for_dept_rca'));
+
+        // A status from another tab is ignored instead of emptying the list.
+        $this->get('/qdn/fvi-oqa?status=closed')->assertInertia(fn($p) => $p
+            ->has('qdns.data', 3)
+            ->where('filters.status', null));
 
         $this->get('/qdn/fvi-oqa?sort=qdn_no&direction=asc')->assertInertia(fn($p) => $p
             ->where('qdns.data.0.qdn_no', 'Q-A')
@@ -81,15 +118,25 @@ class FviOqaListTest extends TestCase
 
     public function test_export_downloads_filtered_rows(): void
     {
-        $this->makeQdn(['qdn_no' => 'Q-1', 'detection_area' => 'OQA', 'status' => 'closed']);
+        $this->makeQdn(['qdn_no' => 'Q-1', 'detection_area' => 'OQA', 'status' => 'closed', 'lot_qty' => 4321]);
         $this->makeQdn(['qdn_no' => 'Q-2', 'detection_area' => 'OQA', 'status' => 'pending_pe']);
         $this->makeQdn(['qdn_no' => 'Q-3', 'detection_area' => 'Wire Bond', 'status' => 'closed']);
+        $this->makeQdn(['qdn_no' => 'Q-4', 'detection_area' => 'FVI', 'status' => 'invalid']);
 
-        $csv = $this->get('/qdn/fvi-oqa/export?format=csv&status=closed')->assertOk()->streamedContent();
+        $csv = $this->get('/qdn/fvi-oqa/export?format=csv&state=closed')->assertOk()->streamedContent();
         $this->assertStringContainsString('QDN No', $csv);
         $this->assertStringContainsString('Q-1', $csv);
+        $this->assertStringContainsString('Lot Qty', $csv);
+        $this->assertStringContainsString('4321', $csv);
         $this->assertStringNotContainsString('Q-2', $csv);
         $this->assertStringNotContainsString('Q-3', $csv);
+        $this->assertStringNotContainsString('Q-4', $csv);
+
+        // Default export = Open tab.
+        $csv = $this->get('/qdn/fvi-oqa/export?format=csv')->assertOk()->streamedContent();
+        $this->assertStringContainsString('Q-2', $csv);
+        $this->assertStringNotContainsString('Q-1', $csv);
+        $this->assertStringNotContainsString('Q-4', $csv);
 
         if (class_exists(\ZipArchive::class)) {
             $res = $this->get('/qdn/fvi-oqa/export?area=oqa')->assertOk();

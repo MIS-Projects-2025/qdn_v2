@@ -15,7 +15,11 @@ use Inertia\Response;
  * Inspection or OQA (the same areas that require photos, see
  * Qdn::PHOTO_REQUIRED_AREAS), with photo count and a thumbnail.
  *
- * Search (q, date_from, date_to, status), the area tab and the column
+ * Open / Closed / Invalid tabs (?state=, Open by default) split the list
+ * the same way the QDN Dashboard and QDN Records do; the All / FVI / OQA
+ * tabs and the Status filter work inside the active one.
+ *
+ * Search (q, date_from, date_to, status), both tab rows and the column
  * sort all round-trip through the query string, and export() reuses the
  * exact same query so "Export Excel" downloads what is on screen (every
  * page, not only the current one).
@@ -26,6 +30,25 @@ class FviOqaController extends Controller
     public const AREAS = [
         'fvi' => ['Final Visual Inspection', 'FVI'],
         'oqa' => ['OQA'],
+    ];
+
+    /**
+     * Open / Closed / Invalid tabs. Same buckets as QDN Records' Pending /
+     * Valid / Invalid and the Dashboard's tabs, so a QDN is on exactly one.
+     */
+    public const STATES = [
+        'open' => [
+            Qdn::STATUS_PENDING_PE,
+            Qdn::STATUS_ISSUED,
+            Qdn::STATUS_FOR_DEPT_RCA,
+            Qdn::STATUS_FOR_PE_RCA_VALIDATION,
+            Qdn::STATUS_FOR_DEPT_CAPA,
+            Qdn::STATUS_FOR_DEPT_APPROVAL,
+            Qdn::STATUS_FOR_CROSS_APPROVAL,
+            Qdn::STATUS_FOR_QA_VERIFICATION,
+        ],
+        'closed' => [Qdn::STATUS_CLOSED],
+        'invalid' => [Qdn::STATUS_INVALID, Qdn::STATUS_INVALID_DISPOSITION],
     ];
 
     /**
@@ -48,18 +71,34 @@ class FviOqaController extends Controller
     public function index(Request $request): Response
     {
         $area = $this->area($request);
+        $state = $this->state($request);
         [$sort, $direction] = $this->sort($request);
 
         $base = Qdn::query();
         $this->applyFilters($base, $request);
 
+        // Area tab counts inside the active state; state tab counts inside the active area.
+        // The Status filter narrows the active tab only, so the other state
+        // tabs still show their full counts.
+        $inState = (clone $base)->whereIn('status', self::STATES[$state]);
+        if ($status = $this->status($request, $state)) {
+            $inState->where('status', $status);
+        }
         $counts = [
-            'all' => (clone $base)->where(fn($w) => $this->matchAreas($w, array_merge(...array_values(self::AREAS))))->count(),
-            'fvi' => (clone $base)->where(fn($w) => $this->matchAreas($w, self::AREAS['fvi']))->count(),
-            'oqa' => (clone $base)->where(fn($w) => $this->matchAreas($w, self::AREAS['oqa']))->count(),
+            'all' => (clone $inState)->where(fn($w) => $this->matchAreas($w, array_merge(...array_values(self::AREAS))))->count(),
+            'fvi' => (clone $inState)->where(fn($w) => $this->matchAreas($w, self::AREAS['fvi']))->count(),
+            'oqa' => (clone $inState)->where(fn($w) => $this->matchAreas($w, self::AREAS['oqa']))->count(),
         ];
+        $areaPatterns = $area ? self::AREAS[$area] : array_merge(...array_values(self::AREAS));
+        $stateCounts = [];
+        foreach (self::STATES as $key => $statuses) {
+            $stateCounts[$key] = (clone $base)
+                ->where(fn($w) => $this->matchAreas($w, $areaPatterns))
+                ->whereIn('status', $key === $state && $status ? [$status] : $statuses)
+                ->count();
+        }
 
-        $qdns = $this->listQuery($base, $area, $sort, $direction)
+        $qdns = $this->listQuery($inState, $area, $state, $sort, $direction)
             ->with('photos')
             ->paginate(20)
             ->withQueryString()
@@ -84,12 +123,20 @@ class FviOqaController extends Controller
         return Inertia::render('Qdn/FviOqa/Index', [
             'qdns' => $qdns,
             'counts' => $counts,
+            'stateCounts' => $stateCounts,
             'filters' => array_merge(
-                $request->only(['q', 'date_from', 'date_to', 'status']),
-                ['area' => $area, 'sort' => $sort, 'direction' => $direction],
+                $request->only(['q', 'date_from', 'date_to']),
+                [
+                    'status' => $this->status($request, $state),
+                    'area' => $area,
+                    'state' => $state,
+                    'sort' => $sort,
+                    'direction' => $direction,
+                ],
             ),
-            'statusOptions' => collect(Qdn::STATUS_LABELS)
-                ->map(fn($label, $value) => ['value' => $value, 'label' => $label])
+            // Only the statuses that belong to the active Open / Closed / Invalid tab.
+            'statusOptions' => collect(self::STATES[$state])
+                ->map(fn($value) => ['value' => $value, 'label' => Qdn::STATUS_LABELS[$value] ?? $value])
                 ->values(),
         ]);
     }
@@ -101,13 +148,17 @@ class FviOqaController extends Controller
     public function export(Request $request)
     {
         $area = $this->area($request);
+        $state = $this->state($request);
         [$sort, $direction] = $this->sort($request);
         $format = $request->query('format') === 'csv' ? 'csv' : 'xlsx';
 
         $base = Qdn::query();
         $this->applyFilters($base, $request);
+        if ($status = $this->status($request, $state)) {
+            $base->where('status', $status);
+        }
 
-        $rows = $this->listQuery($base, $area, $sort, $direction)
+        $rows = $this->listQuery($base, $area, $state, $sort, $direction)
             ->lazy()
             ->map(fn(Qdn $q) => [
                 $q->qdn_no,
@@ -120,6 +171,7 @@ class FviOqaController extends Controller
                 $q->customer_name,
                 $q->device_name,
                 $q->lot_id,
+                $q->lot_qty,
                 $q->nonconformity_name,
                 $q->classification,
                 $q->statusLabel(),
@@ -128,7 +180,7 @@ class FviOqaController extends Controller
                 $q->photos_count,
             ]);
 
-        $name = 'fvi-oqa-qdns' . ($area ? "-{$area}" : '');
+        $name = 'fvi-oqa-qdns-' . $state . ($area ? "-{$area}" : '');
 
         return TableExport::download($format, $name, [
             'QDN No',
@@ -137,6 +189,7 @@ class FviOqaController extends Controller
             'Customer',
             'Device',
             'Lot ID',
+            'Lot Qty',
             'Non-Conformity',
             'Classification',
             'Status',
@@ -151,6 +204,19 @@ class FviOqaController extends Controller
         return array_key_exists((string) $request->query('area'), self::AREAS) ? $request->query('area') : '';
     }
 
+    private function state(Request $request): string
+    {
+        return array_key_exists((string) $request->query('state'), self::STATES) ? $request->query('state') : 'open';
+    }
+
+    /** ?status= only counts when it belongs to the active state tab. */
+    private function status(Request $request, string $state): ?string
+    {
+        $status = (string) $request->query('status', '');
+
+        return in_array($status, self::STATES[$state], true) ? $status : null;
+    }
+
     /** @return array{0: string, 1: string} */
     private function sort(Request $request): array
     {
@@ -160,12 +226,13 @@ class FviOqaController extends Controller
         return [$sort, $direction];
     }
 
-    private function listQuery(Builder $base, string $area, string $sort, string $direction): Builder
+    private function listQuery(Builder $base, string $area, string $state, string $sort, string $direction): Builder
     {
         $patterns = $area ? self::AREAS[$area] : array_merge(...array_values(self::AREAS));
 
         return $base
             ->where(fn($w) => $this->matchAreas($w, $patterns))
+            ->whereIn('status', self::STATES[$state])
             ->withCount('photos')
             ->orderBy($sort, $direction)
             ->orderBy('id', $direction); // stable order across pages / ties
@@ -180,9 +247,6 @@ class FviOqaController extends Controller
                 ->orWhere('customer_name', 'like', "%{$term}%")
                 ->orWhere('device_name', 'like', "%{$term}%")
                 ->orWhere('lot_id', 'like', "%{$term}%"));
-        }
-        if ($request->filled('status') && array_key_exists((string) $request->query('status'), Qdn::STATUS_LABELS)) {
-            $query->where('status', $request->query('status'));
         }
         if ($request->filled('date_from')) {
             $query->where('created_at', '>=', Carbon::parse($request->query('date_from'))->startOfDay());

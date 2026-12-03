@@ -13,6 +13,14 @@ import {
 import BackLink from "@/Components/BackLink";
 import { ClassificationBadge, StatusBadge } from "@/Components/Badges";
 
+// Open / Closed / Invalid -- same buckets as the Dashboard and QDN Records
+// (FviOqaController::STATES). Open is the default.
+const STATE_TABS = [
+    { value: "open", label: "Open" },
+    { value: "closed", label: "Closed" },
+    { value: "invalid", label: "Invalid" },
+];
+
 const TABS = [
     { value: "", label: "All", countKey: "all" },
     { value: "fvi", label: "Final Visual Inspection", countKey: "fvi" },
@@ -52,6 +60,7 @@ const COLUMNS = [
 export default function FviOqaIndex({
     qdns,
     counts,
+    stateCounts = {},
     filters,
     statusOptions = [],
 }) {
@@ -67,6 +76,7 @@ export default function FviOqaIndex({
         const params = Object.fromEntries(
             Object.entries({
                 ...form,
+                state: filters.state,
                 area: filters.area,
                 sort: filters.sort,
                 direction: filters.direction,
@@ -84,13 +94,24 @@ export default function FviOqaIndex({
         setForm({ q: "", date_from: "", date_to: "", status: "" });
         router.get(
             route("qdn.fvi-oqa.index"),
-            filters.area ? { area: filters.area } : {},
+            Object.fromEntries(
+                Object.entries({
+                    state: filters.state,
+                    area: filters.area,
+                }).filter(([, v]) => v),
+            ),
             {
                 preserveState: true,
                 preserveScroll: true,
                 replace: true,
             },
         );
+    }
+
+    // Statuses differ per tab, so switching tabs clears the Status filter.
+    function setState(value) {
+        setForm((f) => ({ ...f, status: "" }));
+        apply({ state: value, status: "" });
     }
 
     // Click a heading: ascending first, click again for descending.
@@ -110,6 +131,7 @@ export default function FviOqaIndex({
                 date_from: filters.date_from,
                 date_to: filters.date_to,
                 status: filters.status,
+                state: filters.state,
                 area: filters.area,
                 sort: filters.sort,
                 direction: filters.direction,
@@ -129,6 +151,22 @@ export default function FviOqaIndex({
                 QDNs detected at Final Visual Inspection or OQA, with their
                 photos.
             </p>
+
+            <div className="qdn-checkbox-row qdn-checkbox-row-wrap qdn-dashboard-section">
+                {STATE_TABS.map((tab) => (
+                    <button
+                        key={tab.value}
+                        type="button"
+                        className={`qdn-btn qdn-tab${(filters.state ?? "open") === tab.value ? " is-active" : ""}`}
+                        onClick={() => setState(tab.value)}
+                    >
+                        {tab.label}{" "}
+                        <span className="qdn-fvi-count">
+                            {stateCounts[tab.value] ?? 0}
+                        </span>
+                    </button>
+                ))}
+            </div>
 
             <div className="qdn-checkbox-row qdn-checkbox-row-wrap qdn-dashboard-section">
                 {TABS.map((tab) => (
@@ -177,7 +215,13 @@ export default function FviOqaIndex({
                             setForm({ ...form, status: e.target.value })
                         }
                     >
-                        <option value="">All statuses</option>
+                        <option value="">
+                            All{" "}
+                            {STATE_TABS.find(
+                                (t) => t.value === (filters.state ?? "open"),
+                            )?.label.toLowerCase()}{" "}
+                            statuses
+                        </option>
                         {statusOptions.map((s) => (
                             <option key={s.value} value={s.value}>
                                 {s.label}
