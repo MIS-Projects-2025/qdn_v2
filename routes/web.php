@@ -114,6 +114,7 @@ Route::middleware(AuthMiddleware::class)->group(function () {
     Route::get('/qdn/records/{qdn}', [QdnController::class, 'recordShow'])->name('qdn.records.show');
     // FVI / OQA list (QDNs detected at Final Visual Inspection or OQA).
     Route::get('/qdn/fvi-oqa', [\App\Http\Controllers\FviOqaController::class, 'index'])->name('qdn.fvi-oqa.index');
+    Route::get('/qdn/fvi-oqa/export', [\App\Http\Controllers\FviOqaController::class, 'export'])->name('qdn.fvi-oqa.export');
 });
 
 // --- Step 5b: TELFORD standard analysis pages ----------------------------
