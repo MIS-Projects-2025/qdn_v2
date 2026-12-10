@@ -36,16 +36,24 @@ Route::middleware(AuthMiddleware::class)->group(function () {
     // Landing page after submit -- Pending / Approved (Valid) / Invalid.
     // See QdnController@dashboard for the visibility rules.
     Route::get('/qdn/dashboard', [QdnController::class, 'dashboard'])->name('qdn.dashboard');
+    // Dashboard Breakdown "View list" modal (JSON).
+    Route::get('/qdn/dashboard/breakdown-list', [QdnController::class, 'breakdownList'])->name('qdn.dashboard.breakdown-list');
+    // Dashboard "QDNs Matching Filters" Export Excel.
+    Route::get('/qdn/dashboard/export', [QdnController::class, 'dashboardExport'])->name('qdn.dashboard.export');
     // Photos (Final Visual Inspection / OQA), shown on every QDN view.
     Route::get('/qdn/{qdn}/photos', [QdnPhotoController::class, 'index'])->whereNumber('qdn')->name('qdn.photos.index');
     Route::get('/qdn/photos/{photo}', [QdnPhotoController::class, 'show'])->whereNumber('photo')->name('qdn.photos.show');
+    // Issued To employees' production line from the masterlist, shown in Details of Issuance.
+    Route::get('/qdn/{qdn}/issued-to-production-lines', [\App\Http\Controllers\QdnIssuedToProductionLineController::class, 'index'])->whereNumber('qdn')->name('qdn.issued-to-prodlines');
+    // Edit "Details of Non-Conformity / Failure Mode" while the QDN is open (issuer or PE). See QdnDetailsController.
+    Route::get('/qdn/{qdn}/details-edit', [\App\Http\Controllers\QdnDetailsController::class, 'show'])->whereNumber('qdn')->name('qdn.details.show');
+    Route::post('/qdn/{qdn}/details', [\App\Http\Controllers\QdnDetailsController::class, 'update'])->whereNumber('qdn')->name('qdn.details.update');
 });
 
 // --- Step 2: Validate by Department: PE --------------------------------
 // Visible/actionable only by employees whose session('emp_data.emp_dept') is "PE".
-// The index/list view lives at pe.queue.index (PeQueueController), combined
-// with the PE: RCA Validation queue below -- pe.qdn.index was removed when
-// the two queues were merged into one page/nav link.
+// The index/list view lives at pe.queue.index (PeQueueController). There is
+// no PE RCA Validation step any more (no /pe/rca routes).
 Route::middleware(AuthMiddleware::class)->group(function () {
     Route::get('/pe/queue', [PeQueueController::class, 'index'])->name('pe.queue.index');
     Route::get('/pe/qdn/{qdn}', [PeValidationController::class, 'show'])->name('pe.qdn.show');
@@ -63,31 +71,26 @@ Route::middleware(AuthMiddleware::class)->group(function () {
     Route::get('/department/qdn/{qdn}', [IssuedQdnController::class, 'show'])->name('issued.qdn.show');
 });
 
-// --- Step 4: Disposition workflow (after PE marks a QDN valid) ---------
-// for_dept_rca -> for_pe_rca_validation -> for_dept_capa
-// -> for_dept_approval -> for_qa_verification -> closed
-// See QdnWorkflowController for the guard on each stage (owning
-// department vs. Department: PE vs. Department: QA).
+// --- Step 4: Workflow after PE Validation ------------------------------
+// for_containment -> for_dept_rca (every Issued To department answers its own
+// RCA) -> for_dept_capa (every department its own CAPA) -> for_cross_approval
+// -> for_qa_verification -> closed. There is no Dept Approval step.
+// See QdnWorkflowController / App\Support\IssuedDepartmentAccess.
 Route::middleware(AuthMiddleware::class)->group(function () {
-    // Dept RCA
+    // Containment (Yes = first 3 lots, No = remarks)
+    Route::get('/qdn/containment', [QdnWorkflowController::class, 'containmentIndex'])->name('qdn.containment.index');
+    Route::get('/qdn/containment/{qdn}', [QdnWorkflowController::class, 'containmentShow'])->name('qdn.containment.show');
+    Route::post('/qdn/containment/{qdn}', [QdnWorkflowController::class, 'containmentStore'])->name('qdn.containment.store');
+
+    // Dept RCA (?dept=<qdn_issued_departments.id>)
     Route::get('/qdn/rca', [QdnWorkflowController::class, 'rcaIndex'])->name('qdn.rca.index');
     Route::get('/qdn/rca/{qdn}', [QdnWorkflowController::class, 'rcaShow'])->name('qdn.rca.show');
     Route::post('/qdn/rca/{qdn}', [QdnWorkflowController::class, 'rcaStore'])->name('qdn.rca.store');
 
-    // PE Validation of RCA -- list view merged into pe.queue.index above,
-    // same as pe.qdn.index was; pe.rca.index was removed.
-    Route::get('/pe/rca/{qdn}', [QdnWorkflowController::class, 'peRcaShow'])->name('pe.rca.show');
-    Route::post('/pe/rca/{qdn}', [QdnWorkflowController::class, 'peRcaStore'])->name('pe.rca.store');
-
-    // Department CAPA
+    // Department CAPA (?dept=<qdn_issued_departments.id>)
     Route::get('/qdn/capa', [QdnWorkflowController::class, 'capaIndex'])->name('qdn.capa.index');
     Route::get('/qdn/capa/{qdn}', [QdnWorkflowController::class, 'capaShow'])->name('qdn.capa.show');
     Route::post('/qdn/capa/{qdn}', [QdnWorkflowController::class, 'capaStore'])->name('qdn.capa.store');
-
-    // Dept Approval (of CAPA)
-    Route::get('/qdn/approval', [QdnWorkflowController::class, 'approvalIndex'])->name('qdn.approval.index');
-    Route::get('/qdn/approval/{qdn}', [QdnWorkflowController::class, 'approvalShow'])->name('qdn.approval.show');
-    Route::post('/qdn/approval/{qdn}', [QdnWorkflowController::class, 'approvalStore'])->name('qdn.approval.store');
 
     // QA Verification
     Route::get('/qa/verification', [QdnWorkflowController::class, 'qaIndex'])->name('qa.verification.index');
@@ -95,7 +98,7 @@ Route::middleware(AuthMiddleware::class)->group(function () {
     Route::post('/qa/verification/{qdn}', [QdnWorkflowController::class, 'qaStore'])->name('qa.verification.store');
 });
 
-// --- Step 4b: PE / EE / QA / Production approval (after Dept Approval) -------------
+// --- Step 4b: PE / EE / QA / Production approval (after every department's RCA + CAPA) ---
 // One Supervisor / Section Head / Manager from each of Process
 // Engineering, Equipment Engineering and QA; first per department wins.
 // When all four approve, the QDN moves to QA Verification.
@@ -182,7 +185,6 @@ Route::middleware([AuthMiddleware::class, QdnMaintenanceMiddleware::class])
         Route::put('/{list}/{id}', [LookupMaintenanceController::class, 'update'])->whereNumber('id')->name('update');
         Route::delete('/{list}/{id}', [LookupMaintenanceController::class, 'destroy'])->whereNumber('id')->name('destroy');
     });
-
 
 Route::fallback(function () {
     return Inertia::render('404');

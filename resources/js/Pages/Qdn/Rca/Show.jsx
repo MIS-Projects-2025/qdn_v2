@@ -1,17 +1,18 @@
-import { useLayoutEffect, useRef } from "react";
-import { useForm, Head } from "@inertiajs/react";
-import { AlertTriangle, ArrowUpRight, Settings } from "lucide-react";
-import QdnDetailCard from "@/Components/QdnDetailCard";
-import EmployeeSearchSelect from "@/Components/EmployeeSearchSelect";
-import { Timeline, TimelineItem } from "@/Components/Timeline";
-import BackLink from "@/Components/BackLink";
+import { useLayoutEffect, useRef } from 'react';
+import { useForm, Head } from '@inertiajs/react';
+import { AlertTriangle, ArrowUpRight, Settings } from 'lucide-react';
+import QdnDetailCard from '@/Components/QdnDetailCard';
+import EmployeeSearchSelect from '@/Components/EmployeeSearchSelect';
+import { Timeline, TimelineItem } from '@/Components/Timeline';
+import BackLink from '@/Components/BackLink';
+import DepartmentProgress from '@/Components/DepartmentProgress';
 
 const EMPTY_ROW = {
-    reason_root_cause_id: "",
-    cause: "",
-    defect_source_id: "",
-    responsible_employee_id: "",
-    responsible_employee_name: "",
+    reason_root_cause_id: '',
+    cause: '',
+    defect_source_id: '',
+    responsible_employee_id: '',
+    responsible_employee_name: '',
     issued_to: [],
 };
 
@@ -20,10 +21,8 @@ const EMPTY_ROW = {
 // defect_source table gets re-seeded/reordered later.
 function isManDefect(defects, defectSourceId) {
     if (!defectSourceId) return false;
-    const selected = defects.find(
-        (d) => String(d.id) === String(defectSourceId),
-    );
-    return (selected?.label ?? "").trim().toLowerCase() === "man";
+    const selected = defects.find((d) => String(d.id) === String(defectSourceId));
+    return (selected?.label ?? '').trim().toLowerCase() === 'man';
 }
 
 /**
@@ -46,23 +45,17 @@ function isManDefect(defects, defectSourceId) {
  * disabled with an explanatory notice rather than letting someone fill
  * the whole form out and hit a 403 at the end.
  *
- * Props (from QdnWorkflowController@rcaShow): qdn, canSubmit, event,
+ * RCA is per Issued To department (`dept`, a qdn_issued_departments row):
+ * a QDN issued to several departments gets one RCA from each; CAPA opens
+ * once every department has submitted RCA. `departments` shows where every department is.
+ *
+ * Props (from QdnWorkflowController@rcaShow): qdn, dept, departments, canSubmit, event,
  * escape, system (each an array of existing rows, pre-filled if this RCA
  * was previously submitted and sent back by PE -- each row now also
  * carries responsible_employee_name and its issued_to array),
  * reasonRootCauses, defects.
  */
-export default function RcaShow({
-    qdn,
-    lastReturn,
-    canSubmit,
-    submitBlockedReason,
-    event,
-    escape,
-    system,
-    reasonRootCauses,
-    defects,
-}) {
+export default function RcaShow({ qdn, dept, departments = [], lastReturn, canSubmit, submitBlockedReason, event, escape, system, reasonRootCauses, defects }) {
     const { data, setData, post, processing, errors } = useForm({
         event: event.length ? event : [{ ...EMPTY_ROW }],
         escape: escape.length ? escape : [{ ...EMPTY_ROW }],
@@ -77,7 +70,7 @@ export default function RcaShow({
         // already-added Issued To entries -- they'd never be persisted
         // server-side anyway (syncRcaCauses() only saves them when the
         // row's defect resolves to Man), so this keeps the form honest.
-        if (field === "defect_source_id" && !isManDefect(defects, value)) {
+        if (field === 'defect_source_id' && !isManDefect(defects, value)) {
             updatedRow = { ...updatedRow, issued_to: [] };
         }
 
@@ -89,8 +82,8 @@ export default function RcaShow({
         const rows = data[group].slice();
         rows[index] = {
             ...rows[index],
-            responsible_employee_id: employee?.EMPLOYID ?? "",
-            responsible_employee_name: employee?.EMPLOYNAME ?? "",
+            responsible_employee_id: employee?.EMPLOYID ?? '',
+            responsible_employee_name: employee?.EMPLOYNAME ?? '',
         };
         setData(group, rows);
     }
@@ -142,39 +135,35 @@ export default function RcaShow({
 
     function handleSubmit(e) {
         e.preventDefault();
-        post(`/qdn/rca/${qdn.id}`);
+        post(`/qdn/rca/${qdn.id}?dept=${dept.id}`);
     }
 
     return (
         <div className="qdn-page" style={{ maxWidth: 1100 }}>
             <Head title={`RCA — ${qdn.qdn_no}`} />
             <BackLink href="/qdn/rca" label="Back to Dept RCA queue" />
-            <h1>Root Cause Analysis — {qdn.qdn_no}</h1>
+            <h1>Root Cause Analysis — {qdn.qdn_no} ({dept.department})</h1>
 
             <QdnDetailCard qdn={qdn} formLayout />
 
+            <DepartmentProgress departments={departments} current={dept} />
+
             {lastReturn && (
                 <div className="qdn-return-banner">
-                    <strong>
-                        Disapproved at PE / EE / QA / Production approval
-                    </strong>{" "}
-                    by {lastReturn.returned_by ?? "—"}
+                    <strong>Disapproved at PE / EE / QA / Production approval</strong> by{" "}
+                    {lastReturn.returned_by ?? "—"}
                     {lastReturn.returned_at
                         ? ` on ${new Date(lastReturn.returned_at).toLocaleString()}`
                         : ""}
                     {lastReturn.remarks ? `: "${lastReturn.remarks}"` : ""}
                     <br />
-                    Update the RCA below and resubmit. CAPA and the approvals
-                    will be done again.
+                    Update the RCA below and resubmit. CAPA and the approvals will be done again by every Issued To department.
                 </div>
             )}
 
             <form onSubmit={handleSubmit}>
                 <Timeline>
-                    <TimelineItem
-                        icon={AlertTriangle}
-                        title="Root Cause of Event"
-                    >
+                    <TimelineItem icon={AlertTriangle} title="Root Cause of Event">
                         <RcaCauseGroup
                             addLabel="+ add event"
                             group="event"
@@ -191,10 +180,7 @@ export default function RcaShow({
                         />
                     </TimelineItem>
 
-                    <TimelineItem
-                        icon={ArrowUpRight}
-                        title="Root Cause of Escape"
-                    >
+                    <TimelineItem icon={ArrowUpRight} title="Root Cause of Escape">
                         <RcaCauseGroup
                             addLabel="+ add escape"
                             group="escape"
@@ -231,26 +217,14 @@ export default function RcaShow({
 
                 {!canSubmit && (
                     <p className="qdn-restricted-notice">
-                        Only a Supervisor, Section Head, Engineer or Manager of
-                        the Issued To department, or the Issued To employee's
-                        approver, can submit RCA. You can still fill this out,
-                        but submitting requires someone at that level to sign in
-                        and click Submit.
-                        {submitBlockedReason && (
-                            <>
-                                <br />
-                                {submitBlockedReason}
-                            </>
-                        )}
+                        Only a Supervisor, Section Head, Engineer or Manager of the Issued To department, or the Issued To employee's approver, can submit RCA. You can still fill this out, but
+                        submitting requires someone at that level to sign in and click Submit.
+                        {submitBlockedReason && <><br />{submitBlockedReason}</>}
                     </p>
                 )}
 
                 <div className="qdn-dashboard-section">
-                    <button
-                        type="submit"
-                        className="qdn-btn"
-                        disabled={processing || !canSubmit}
-                    >
+                    <button type="submit" className="qdn-btn" disabled={processing || !canSubmit}>
                         Submit
                     </button>
                 </div>
@@ -290,15 +264,9 @@ function RcaCauseGroup({
                     onRemoveIssued={onRemoveIssued}
                 />
             ))}
-            {errors[group] && (
-                <p className="qdn-field-error">{errors[group]}</p>
-            )}
+            {errors[group] && <p className="qdn-field-error">{errors[group]}</p>}
 
-            <button
-                type="button"
-                className="qdn-btn"
-                onClick={() => onAdd(group)}
-            >
+            <button type="button" className="qdn-btn" onClick={() => onAdd(group)}>
                 {addLabel}
             </button>
         </>
@@ -316,7 +284,7 @@ function AutoFitTextarea({ value, ...props }) {
     const fit = () => {
         const el = ref.current;
         if (!el) return;
-        el.style.height = "auto";
+        el.style.height = 'auto';
         el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
     };
 
@@ -324,7 +292,7 @@ function AutoFitTextarea({ value, ...props }) {
 
     useLayoutEffect(() => {
         // Column width changes (window resize, sidebar toggle) change wrapping.
-        if (typeof ResizeObserver === "undefined" || !ref.current) return;
+        if (typeof ResizeObserver === 'undefined' || !ref.current) return;
         let lastWidth = ref.current.offsetWidth;
         const ro = new ResizeObserver(() => {
             const w = ref.current?.offsetWidth;
@@ -337,15 +305,7 @@ function AutoFitTextarea({ value, ...props }) {
         return () => ro.disconnect();
     }, []);
 
-    return (
-        <textarea
-            ref={ref}
-            rows={1}
-            value={value}
-            className="qdn-autofit"
-            {...props}
-        />
-    );
+    return <textarea ref={ref} rows={1} value={value} className="qdn-autofit" {...props} />;
 }
 
 function CauseRow({
@@ -363,10 +323,7 @@ function CauseRow({
     const showIssuedTo = isManDefect(defects, row.defect_source_id);
 
     const responsibleValue = row.responsible_employee_id
-        ? {
-              EMPLOYID: row.responsible_employee_id,
-              EMPLOYNAME: row.responsible_employee_name,
-          }
+        ? { EMPLOYID: row.responsible_employee_id, EMPLOYNAME: row.responsible_employee_name }
         : null;
 
     return (
@@ -375,15 +332,8 @@ function CauseRow({
                 <div className="qdn-field">
                     <label>Select Cause</label>
                     <select
-                        value={row.reason_root_cause_id ?? ""}
-                        onChange={(e) =>
-                            onChange(
-                                group,
-                                index,
-                                "reason_root_cause_id",
-                                e.target.value,
-                            )
-                        }
+                        value={row.reason_root_cause_id ?? ''}
+                        onChange={(e) => onChange(group, index, 'reason_root_cause_id', e.target.value)}
                     >
                         <option value="">-- Select Cause --</option>
                         {reasonRootCauses.map((r) => (
@@ -397,25 +347,16 @@ function CauseRow({
                 <div className="qdn-field">
                     <label>Cause</label>
                     <AutoFitTextarea
-                        value={row.cause ?? ""}
-                        onChange={(e) =>
-                            onChange(group, index, "cause", e.target.value)
-                        }
+                        value={row.cause ?? ''}
+                        onChange={(e) => onChange(group, index, 'cause', e.target.value)}
                     />
                 </div>
 
                 <div className="qdn-field">
                     <label>Source of Defect</label>
                     <select
-                        value={row.defect_source_id ?? ""}
-                        onChange={(e) =>
-                            onChange(
-                                group,
-                                index,
-                                "defect_source_id",
-                                e.target.value,
-                            )
-                        }
+                        value={row.defect_source_id ?? ''}
+                        onChange={(e) => onChange(group, index, 'defect_source_id', e.target.value)}
                     >
                         <option value="">-- Source of Defect --</option>
                         {defects.map((d) => (
@@ -430,9 +371,7 @@ function CauseRow({
                     <label>Select Responsible</label>
                     <EmployeeSearchSelect
                         value={responsibleValue}
-                        onChange={(employee) =>
-                            onResponsibleChange(group, index, employee)
-                        }
+                        onChange={(employee) => onResponsibleChange(group, index, employee)}
                     />
                 </div>
 
@@ -452,9 +391,7 @@ function CauseRow({
                         <EmployeeSearchSelect
                             value={null}
                             placeholder="Search employee to add…"
-                            onChange={(employee) =>
-                                onAddIssued(group, index, employee)
-                            }
+                            onChange={(employee) => onAddIssued(group, index, employee)}
                         />
                     </div>
 
@@ -482,13 +419,7 @@ function CauseRow({
                                             <button
                                                 type="button"
                                                 className="qdn-btn qdn-btn-secondary"
-                                                onClick={() =>
-                                                    onRemoveIssued(
-                                                        group,
-                                                        index,
-                                                        issuedIndex,
-                                                    )
-                                                }
+                                                onClick={() => onRemoveIssued(group, index, issuedIndex)}
                                             >
                                                 Remove
                                             </button>

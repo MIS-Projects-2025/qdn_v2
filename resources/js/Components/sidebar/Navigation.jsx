@@ -27,15 +27,15 @@ export default function NavLinks({ isSidebarOpen }) {
     const badge = (n) => (n > 0 ? n : null);
 
     // Every employee belongs to a department, so these are always shown;
-    // each page enforces its own rule (Supervisor+ for RCA/CAPA submit,
-    // Section Head/Manager for Approval).
+    // each page enforces its own rule (Supervisor+ for Containment / RCA /
+    // CAPA submit).
+    // Dept Approval was removed; Containment comes right after PE Validation,
+    // then RCA, then CAPA.
     const departmentLinks = [
         { href: route("issued.qdn.index"), label: "QDNs for My Department", notification: badge(counts.issued) },
+        { href: route("qdn.containment.index"), label: "Dept: Containment", notification: badge(counts.containment) },
         { href: route("qdn.rca.index"), label: "Dept: RCA", notification: badge(counts.rca) },
         { href: route("qdn.capa.index"), label: "Dept: CAPA", notification: badge(counts.capa) },
-        ...(roles.isApprover
-            ? [{ href: route("qdn.approval.index"), label: "Dept: Approval", notification: badge(counts.approval) }]
-            : []),
     ];
 
     const peLinks = [
@@ -102,7 +102,7 @@ export default function NavLinks({ isSidebarOpen }) {
                 label="My Department"
                 icon={icon(Building2)}
                 links={departmentLinks}
-                notification={badge(sum("issued", "rca", "capa") + (roles.isApprover ? counts.approval ?? 0 : 0))}
+                notification={badge(sum("issued", "containment", "rca", "capa"))}
                 isSidebarOpen={isSidebarOpen}
             />
 

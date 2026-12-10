@@ -5,11 +5,14 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreQdnValidationRequest;
 use App\Models\Masterlist\Employee;
 use App\Models\Qdn;
+use App\Models\QdnIssuedDepartment;
 use App\Models\QdnValidation;
 use App\Support\CurrentEmployee;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -24,15 +27,13 @@ class PeValidationController extends Controller
     private function assertIsPe(): void
     {
         if (!CurrentEmployee::isPe()) {
-            throw new HttpException(403, 'Only Department: PE can access QDN validation.');
+            throw new HttpException(403, CurrentEmployee::peDeniedMessage());
         }
     }
 
     /**
      * The list view for this queue now lives at pe.queue.index
-     * (PeQueueController), combined with the PE: RCA Validation queue --
-     * this index() was removed when the two were merged into one
-     * page/nav link.
+     * (PeQueueController); this index() was removed.
      */
 
     /**
@@ -73,68 +74,110 @@ class PeValidationController extends Controller
     }
 
     /**
-     * Record the PE decision -- now a full disposition (Rework / Split
-     * Lot / Shutdown / Shipback / Use As Is / Invalid), not a plain
-     * Valid/Invalid choice: PE only reviews a QDN once, at this step, so
-     * whatever used to be decided later at PE: RCA Validation
-     * (QdnWorkflowController@peRcaStore) is decided upfront here instead.
-     * Invalid closes the QDN immediately; every other disposition routes
-     * it to the selected employee's department for RCA (then straight to
-     * CAPA once RCA is submitted -- see QdnWorkflowController@rcaStore).
+     * Record the PE decision: a disposition (Rework / Split Lot / Shutdown /
+     * Shipback / Use As Is / Invalid) and, unless Invalid, one Issued To
+     * employee per department. Invalid closes the QDN immediately; anything
+     * else sends it to Containment (QdnWorkflowController@containmentStore),
+     * after which every Issued To department answers its own RCA and CAPA
+     * at the same time.
      */
     public function store(StoreQdnValidationRequest $request, Qdn $qdn): RedirectResponse
     {
         $this->assertIsPe();
+        abort_unless($qdn->status === Qdn::STATUS_PENDING_PE, 409, 'This QDN is not waiting for PE Validation.');
 
         $data = $request->validated();
         $isInvalid = $data['disposition'] === Qdn::DISPOSITION_INVALID;
 
-        $employee = null;
-        if (!empty($data['issued_to_employee_id'])) {
-            $employee = Employee::find($data['issued_to_employee_id']);
+        $employees = collect();
+        if (!$isInvalid) {
+            foreach ($data['issued_to'] ?? [] as $i => $row) {
+                $employee = Employee::find($row['employee_id']);
+                if (!$employee) {
+                    throw ValidationException::withMessages(["issued_to.{$i}.employee_id" => "Employee {$row['employee_id']} was not found in the masterlist."]);
+                }
+                $employees->push($employee);
+            }
+
+            // One Issued To per department -- each department answers its
+            // own RCA and CAPA.
+            $seen = [];
+            foreach ($employees as $i => $employee) {
+                $key = strtolower(trim((string) $employee->DEPARTMENT));
+                if ($key === '') {
+                    throw ValidationException::withMessages(["issued_to.{$i}.employee_id" => "{$employee->EMPLOYNAME} has no department in the masterlist."]);
+                }
+                if (isset($seen[$key])) {
+                    throw ValidationException::withMessages(["issued_to.{$i}.employee_id" => "{$employee->DEPARTMENT} is already listed. Pick one Issued To per department."]);
+                }
+                $seen[$key] = true;
+            }
         }
 
-        QdnValidation::create([
-            'qdn_id' => $qdn->id,
-            'type' => QdnValidation::TYPE_VALIDATION,
-            // Kept for QdnDetailCard's "PE Validation" section (Decision:
-            // Valid/Invalid) -- true for every disposition except Invalid.
-            'is_valid' => !$isInvalid,
-            'issued_to_employee_id' => $employee?->EMPLOYID,
-            'issued_to_name' => $employee?->EMPLOYNAME,
-            'department' => $employee?->DEPARTMENT,
-            'station' => $employee?->STATION,
-            'prodline' => $employee?->PRODLINE,
-            'team' => $employee?->TEAM,
-            // Server-derived from session('emp_data'), not client input.
-            'validated_by' => CurrentEmployee::name(),
-            'validated_at' => now(),
-            'remarks' => $data['remarks'] ?? null,
-        ]);
+        $primary = $employees->first();
 
-        $qdn->update([
-            // Non-Invalid QDNs enter the full workflow (RCA -> CAPA -> Dept
-            // approval -> QA verification) -- see QdnWorkflowController
-            // for every step after this one.
-            'status' => $isInvalid ? Qdn::STATUS_INVALID : Qdn::STATUS_FOR_DEPT_RCA,
-            // Denormalized so the receiving department's queue can filter
-            // with a plain WHERE -- see IssuedQdnController@index and
-            // QdnWorkflowController's assertOwningDepartment().
-            'issued_department' => $isInvalid ? null : $employee?->DEPARTMENT,
-            // The disposition itself, recorded here now instead of at a
-            // later PE RCA Validation step -- same field QdnDetailCard's
-            // "PE Disposition" section and peDispositionLabel() already
-            // read.
-            'pe_disposition' => $data['disposition'],
-            'pe_disposition_remarks' => $data['remarks'] ?? null,
-            'pe_disposition_by' => CurrentEmployee::name(),
-            'pe_disposition_at' => now(),
-        ]);
+        DB::transaction(function () use ($qdn, $data, $isInvalid, $employees, $primary) {
+            QdnValidation::create([
+                'qdn_id' => $qdn->id,
+                'type' => QdnValidation::TYPE_VALIDATION,
+                'is_valid' => !$isInvalid,
+                // The first Issued To; every department is in qdn_issued_departments.
+                'issued_to_employee_id' => $primary?->EMPLOYID,
+                'issued_to_name' => $primary?->EMPLOYNAME,
+                'department' => $primary?->DEPARTMENT,
+                'station' => $primary?->STATION,
+                'prodline' => $primary?->PRODLINE,
+                'team' => $primary?->TEAM,
+                'validated_by' => CurrentEmployee::name(),
+                'validated_at' => now(),
+                'remarks' => $data['remarks'] ?? null,
+            ]);
+
+            foreach ($employees->values() as $i => $employee) {
+                QdnIssuedDepartment::create([
+                    'qdn_id' => $qdn->id,
+                    'sort_order' => $i,
+                    'issued_to_employee_id' => $employee->EMPLOYID,
+                    'issued_to_name' => $employee->EMPLOYNAME,
+                    'department' => $employee->DEPARTMENT,
+                    'station' => $employee->STATION,
+                    'prodline' => $employee->PRODLINE,
+                    'team' => $employee->TEAM,
+                ]);
+            }
+
+            $qdn->update([
+                'status' => $isInvalid ? Qdn::STATUS_INVALID : Qdn::STATUS_FOR_CONTAINMENT,
+                // First department, for filters and older pages that read
+                // one department. Every department: Qdn::issuedDepartments().
+                'issued_department' => $isInvalid ? null : $primary?->DEPARTMENT,
+                'pe_disposition' => $data['disposition'],
+                'pe_disposition_remarks' => $data['remarks'] ?? null,
+                'pe_disposition_by' => CurrentEmployee::name(),
+                'pe_disposition_at' => now(),
+            ]);
+
+            // Split Lot: replace the new lots with what PE entered in the
+            // Split Lot modal. Any other disposition clears them.
+            $qdn->splitLots()->delete();
+            if ($data['disposition'] === Qdn::DISPOSITION_SPLIT_LOT) {
+                foreach (array_values($data['split_lots'] ?? []) as $i => $row) {
+                    $qdn->splitLots()->create([
+                        'lot_id' => trim($row['lot_id']),
+                        'quantity' => (int) $row['quantity'],
+                        'sort_order' => $i,
+                        'created_by' => CurrentEmployee::name(),
+                    ]);
+                }
+            }
+        });
+
+        $departments = $employees->pluck('DEPARTMENT')->implode(', ');
 
         return redirect()
             ->route('pe.queue.index')
             ->with('success', $isInvalid
                 ? "QDN {$qdn->qdn_no} marked invalid."
-                : "QDN {$qdn->qdn_no} disposition recorded ({$qdn->peDispositionLabel()}), routed to {$employee?->DEPARTMENT} for RCA.");
+                : "QDN {$qdn->qdn_no} disposition recorded ({$qdn->fresh()->peDispositionLabel()}), issued to {$departments}. Next: Containment.");
     }
 }

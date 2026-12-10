@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\QdnRecord;
+use App\Support\ListQuery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -21,7 +22,10 @@ class LegacyQdnRecordController extends Controller
     // Searchable columns, whitelisted the same way QdnController's
     // RECORDS_SORTABLE is -- qdn_no is the obvious primary identifier;
     // lot_id_no was specifically asked for too.
-    private const SEARCHABLE_COLUMNS = ['qdn_no', 'lot_id_no'];
+    private const SEARCHABLE_COLUMNS = ['qdn_no', 'lot_id_no', 'customer', 'device_name', 'issued_by_name', 'issued_to_name'];
+
+    // Sortable headings (page key = qdn_record column), see ListQuery::sort.
+    private const SORTABLE = ['qdn_no', 'customer', 'device_name', 'lot_id_no', 'issued_by_name', 'issued_to_name', 'qdn_status', 'date_created'];
 
     /**
      * Server-side search -- GET /qdn/legacy-records?q=... re-queries the
@@ -30,22 +34,22 @@ class LegacyQdnRecordController extends Controller
      */
     public function index(Request $request): Response
     {
-        $term = trim((string) $request->query('q', ''));
-
         $query = QdnRecord::query();
 
-        if ($term !== '') {
-            $query->where(function ($w) use ($term) {
-                foreach (self::SEARCHABLE_COLUMNS as $column) {
-                    $w->orWhere($column, 'like', "%{$term}%");
-                }
-            });
+        ListQuery::search($query, $request, self::SEARCHABLE_COLUMNS);
+        ListQuery::dateRange($query, $request, 'date_created');
+
+        // Status filter: one of QdnRecord::STATUS_LABELS' codes.
+        $status = $request->query('qdn_status');
+        if (is_numeric($status) && array_key_exists((int) $status, QdnRecord::STATUS_LABELS)) {
+            $query->where('qdn_status', (int) $status);
         }
 
-        $records = $query->orderByDesc('date_created')
-            ->paginate(20)
+        $sortState = ListQuery::sort($query, $request, self::SORTABLE, 'date_created');
+
+        $records = $query->paginate(20)
             ->withQueryString()
-            ->through(fn(QdnRecord $r) => [
+            ->through(fn (QdnRecord $r) => [
                 'id' => $r->id,
                 'qdn_no' => $r->qdn_no,
                 'customer' => $r->customer,
@@ -59,7 +63,10 @@ class LegacyQdnRecordController extends Controller
 
         return Inertia::render('Qdn/LegacyRecords/Index', [
             'records' => $records,
-            'filters' => $request->only(['q']),
+            'filters' => ListQuery::filters($request, ['q', 'qdn_status', 'date_from', 'date_to'], $sortState),
+            'statusOptions' => collect(QdnRecord::STATUS_LABELS)
+                ->map(fn ($label, $value) => ['value' => (string) $value, 'label' => $label])
+                ->values(),
         ]);
     }
 
@@ -114,9 +121,9 @@ class LegacyQdnRecordController extends Controller
     private function relatedRows(QdnRecord $qdnRecord): array
     {
         $codes = array_values(array_unique(array_filter(array_map(
-            fn($v) => $v === null ? '' : trim((string) $v),
+            fn ($v) => $v === null ? '' : trim((string) $v),
             [$qdnRecord->getAttribute('qdn_code'), $qdnRecord->getAttribute('qdn_no')]
-        ), fn($v) => $v !== '')));
+        ), fn ($v) => $v !== '')));
         $idCode = $qdnRecord->getKey() !== null ? (string) $qdnRecord->getKey() : null;
 
         $out = [];
@@ -135,11 +142,11 @@ class LegacyQdnRecordController extends Controller
                     $lookup['connection'] = $connection;
                     $lookup['database'] = $db->getDatabaseName();
 
-                    $fetch = fn(array $values) => $db->table($table)
+                    $fetch = fn (array $values) => $db->table($table)
                         ->whereIn(DB::raw('TRIM(qdn_code)'), $values)
                         ->orderBy($primaryKey)
                         ->get()
-                        ->map(fn($row) => (array) $row)
+                        ->map(fn ($row) => (array) $row)
                         ->all();
 
                     $rows = $codes !== [] ? $fetch($codes) : [];

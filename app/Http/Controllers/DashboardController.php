@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Qdn;
 use App\Support\CurrentEmployee;
+use App\Support\QdnListColumns;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -17,7 +18,8 @@ use Inertia\Inertia;
  *    total, by non-conformity, by classification, by month issued.
  *  - Approvers (approver1/2/3 in masterlist.employee_approver): additionally
  *    a table of every QDN issued to the employees they approve for
- *    (QDN No, Detection Area, Non-Conformity, Classification, Date Issued).
+ *    (QDN No, Detection Area, Non-Conformity, Classification, Date Issued,
+ *    Machine No, Package Type, Department, Prod Line, View / Update).
  *  - Everyone: how many QDNs they issued themselves (qdns.issued_by_employee_id,
  *    falling back to the issued_by name for QDNs saved before that column).
  *
@@ -64,14 +66,14 @@ class DashboardController extends Controller
         return Qdn::query()->where(function ($q) use ($empId, $name) {
             $q->where('issued_by_employee_id', $empId);
             if ($name) {
-                $q->orWhere(fn($old) => $old->whereNull('issued_by_employee_id')->where('issued_by', $name));
+                $q->orWhere(fn ($old) => $old->whereNull('issued_by_employee_id')->where('issued_by', $name));
             }
         });
     }
 
     private function personalStats(string $empId): array
     {
-        $base = fn() => $this->issuedTo($empId);
+        $base = fn () => $this->issuedTo($empId);
 
         $byNonconformity = $base()
             ->selectRaw("COALESCE(nonconformity_name, 'Unspecified') as label, COUNT(*) as total")
@@ -89,7 +91,7 @@ class DashboardController extends Controller
         $monthly = $base()
             ->where('created_at', '>=', $start)
             ->get(['created_at'])
-            ->countBy(fn($q) => $q->created_at->format('Y-m'));
+            ->countBy(fn ($q) => $q->created_at->format('Y-m'));
 
         $months = collect(range(0, self::MONTHS - 1))->map(function ($i) use ($start, $monthly) {
             $m = $start->copy()->addMonths($i);
@@ -97,18 +99,20 @@ class DashboardController extends Controller
         });
 
         $recent = $base()
+            ->with(QdnListColumns::relations())
             ->latest('created_at')->latest('id')
             ->limit(10)
-            ->get(['id', 'qdn_no', 'nonconformity_name', 'classification', 'status', 'created_at'])
-            ->map(fn(Qdn $q) => [
+            ->get(self::listColumns(['qdn_no', 'lot_id', 'nonconformity_name', 'classification', 'created_at']))
+            ->map(fn (Qdn $q) => [
                 'id' => $q->id,
                 'qdn_no' => $q->qdn_no,
+                'lot_id' => $q->lot_id,
                 'nonconformity' => $q->nonconformity_name,
                 'classification' => $q->classification,
                 'status' => $q->status,
                 'status_label' => $q->statusLabel(),
                 'date_issued' => $q->created_at?->toDateString(),
-            ]);
+            ] + QdnListColumns::row($q));
 
         return [
             'total' => $base()->count(),
@@ -131,14 +135,20 @@ class DashboardController extends Controller
     {
         $query = Qdn::query()
             ->whereIn('status', Qdn::DEPARTMENT_VISIBLE_STATUSES)
-            ->whereHas('validation', fn($q) => $q->whereIn('issued_to_employee_id', $approvees));
+            ->whereHas('validation', fn ($q) => $q->whereIn('issued_to_employee_id', $approvees));
 
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
                 $q->where('qdn_no', 'like', "%{$search}%")
                     ->orWhere('lot_id', 'like', "%{$search}%")
                     ->orWhere('detection_area', 'like', "%{$search}%")
-                    ->orWhere('nonconformity_name', 'like', "%{$search}%");
+                    ->orWhere('nonconformity_name', 'like', "%{$search}%")
+                    ->orWhere('machine_num', 'like', "%{$search}%")
+                    ->orWhere('package_name', 'like', "%{$search}%")
+                    ->orWhere('issued_department', 'like', "%{$search}%")
+                    ->orWhereHas('issuedDepartments', fn ($d) => $d
+                        ->where('department', 'like', "%{$search}%")
+                        ->orWhere('prodline', 'like', "%{$search}%"));
             });
         }
         if (in_array($request->query('classification'), ['Minor', 'Major', 'Critical'], true)) {
@@ -151,10 +161,11 @@ class DashboardController extends Controller
             $query->whereDate('created_at', '<=', $to);
         }
 
-        return $query->latest('created_at')->latest('id')
-            ->paginate(15, ['id', 'qdn_no', 'detection_area', 'nonconformity_name', 'classification', 'status', 'created_at'])
+        return $query->with(QdnListColumns::relations())
+            ->latest('created_at')->latest('id')
+            ->paginate(15, self::listColumns(['qdn_no', 'lot_id', 'detection_area', 'nonconformity_name', 'classification', 'created_at']))
             ->withQueryString()
-            ->through(fn(Qdn $q) => [
+            ->through(fn (Qdn $q) => [
                 'id' => $q->id,
                 'qdn_no' => $q->qdn_no,
                 'lot_id' => $q->lot_id,
@@ -164,6 +175,12 @@ class DashboardController extends Controller
                 'status' => $q->status,
                 'status_label' => $q->statusLabel(),
                 'date_issued' => $q->created_at?->toDateString(),
-            ]);
+            ] + QdnListColumns::row($q));
+    }
+
+    /** $columns plus what the Machine No / Package Type / Department / Prod Line columns and Update need. */
+    private static function listColumns(array $columns): array
+    {
+        return array_values(array_unique(array_merge($columns, QdnListColumns::COLUMNS)));
     }
 }

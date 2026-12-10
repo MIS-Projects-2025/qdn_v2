@@ -51,22 +51,28 @@ class QdnDashboardTabsTest extends TestCase
     public function test_matching_filters_list_is_split_into_open_closed_invalid_tabs(): void
     {
         $this->makeQdn(['qdn_no' => 'Q-OPEN-1', 'status' => 'pending_pe', 'customer_name' => 'Acme']);
-        $this->makeQdn(['qdn_no' => 'Q-OPEN-2', 'status' => 'for_dept_capa', 'customer_name' => 'Acme']);
+        $this->makeQdn(['qdn_no' => 'Q-OPEN-2', 'status' => 'for_dept_rca_capa', 'customer_name' => 'Acme']);
+        $this->makeQdn(['qdn_no' => 'Q-QAV', 'status' => 'for_qa_verification', 'customer_name' => 'Acme']);
         $this->makeQdn(['qdn_no' => 'Q-CLOSED', 'status' => 'closed', 'customer_name' => 'Acme']);
         $this->makeQdn(['qdn_no' => 'Q-INV-1', 'status' => 'invalid', 'customer_name' => 'Acme']);
         $this->makeQdn(['qdn_no' => 'Q-INV-2', 'status' => 'invalid_disposition', 'customer_name' => 'Acme']);
 
         $this->get('/qdn/dashboard?group_by=customer')->assertOk()->assertInertia(fn ($p) => $p
             ->component('Qdn/Dashboard')
-            ->where('qdnTabCounts', ['open' => 2, 'closed' => 1, 'invalid' => 2])
+            ->where('qdnTabCounts', ['open' => 2, 'qa_verification' => 1, 'closed' => 1, 'invalid' => 2, 'overall' => 6])
             ->has('qdnTabs.open', 2)
+            // For QA Verification has its own tab and is not on Open.
+            ->has('qdnTabs.qa_verification', 1)
+            ->where('qdnTabs.qa_verification.0.qdn_no', 'Q-QAV')
             ->has('qdnTabs.closed', 1)
             ->where('qdnTabs.closed.0.qdn_no', 'Q-CLOSED')
             ->has('qdnTabs.invalid', 2)
+            // Overall: every status.
+            ->has('qdnTabs.overall', 6)
             // Charts and the headline count leave out invalid QDNs.
-            ->where('totalCount', 3)
+            ->where('totalCount', 4)
             ->where('paretoData.0.label', 'Acme')
-            ->where('paretoData.0.count', 3));
+            ->where('paretoData.0.count', 4));
     }
 
     private function makeQdn(array $attrs): int

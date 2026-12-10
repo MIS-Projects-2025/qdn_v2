@@ -1,4 +1,4 @@
-import { BadgeCheck, CheckCircle2, ClipboardCheck, FlaskConical, ShieldCheck, Stamp, Users, Wrench, XCircle } from 'lucide-react';
+import { BadgeCheck, CheckCircle2, ClipboardCheck, FlaskConical, ShieldCheck, Users, Wrench, XCircle } from 'lucide-react';
 
 /**
  * Horizontal roadmap of the full QDN disposition workflow, shown at the
@@ -9,17 +9,21 @@ import { BadgeCheck, CheckCircle2, ClipboardCheck, FlaskConical, ShieldCheck, St
  */
 const STEPS = [
     { key: 'pending_pe', label: 'PE Validation', icon: ClipboardCheck },
+    { key: 'for_containment', label: 'Containment', icon: ShieldCheck },
     { key: 'for_dept_rca', label: 'Dept RCA', icon: FlaskConical },
-    { key: 'for_pe_rca_validation', label: 'PE Validates RCA', icon: ShieldCheck },
     { key: 'for_dept_capa', label: 'Dept CAPA', icon: Wrench },
-    { key: 'for_dept_approval', label: 'Dept Approval', icon: Stamp },
     { key: 'for_cross_approval', label: 'PE/EE/QA/Prod Approval', icon: Users },
     { key: 'for_qa_verification', label: 'QA Verification', icon: BadgeCheck },
     { key: 'closed', label: 'Closed', icon: CheckCircle2 },
 ];
 
-// Legacy status some existing QDNs may still carry (pre-workflow rebuild).
-const ISSUED_ALIAS_INDEX = 1;
+// Legacy statuses some existing QDNs may still carry, shown on the step
+// that replaced them.
+const ALIASES = {
+    issued: 'for_containment',
+    for_dept_rca_capa: 'for_dept_rca',
+    for_dept_approval: 'for_cross_approval',
+};
 
 export default function StatusRoadmap({ status }) {
     if (status === 'invalid') {
@@ -40,7 +44,7 @@ export default function StatusRoadmap({ status }) {
         );
     }
 
-    const currentIndex = status === 'issued' ? ISSUED_ALIAS_INDEX : STEPS.findIndex((s) => s.key === status);
+    const currentIndex = STEPS.findIndex((s) => s.key === (ALIASES[status] ?? status));
 
     return (
         <div className="qdn-roadmap">

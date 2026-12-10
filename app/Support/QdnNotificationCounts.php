@@ -6,15 +6,15 @@ use App\Models\Qdn;
 
 /**
  * Per-request "you have N pending" counts for the sidebar nav badges --
- * Issued (QDNs for My Department), Dept: RCA, Dept: CAPA, Dept: Approval,
- * PE Queue, QA Verification. Shared to every Inertia page via
+ * Issued (QDNs for My Department), Dept: Containment, Dept: RCA,
+ * Dept: CAPA, PE Queue, PE / EE / QA / Production Approval, QA Verification. Shared to every Inertia page via
  * App\Http\Middleware\AuthMiddleware (see the two `Inertia::share(...)`
  * calls added there), so NavLinks.jsx can read `qdnCounts` from
  * usePage().props on any screen, not just the queue pages themselves.
  *
  * Each count deliberately mirrors the exact same scoping its
  * corresponding index page already uses (see
- * QdnWorkflowController::rcaIndex/capaIndex/approvalIndex/qaIndex and
+ * QdnWorkflowController::containmentIndex/rcaIndex/capaIndex/qaIndex and
  * IssuedQdnController::index) -- one definition of "what's in this
  * queue," so the badge number never drifts out of sync with what you
  * actually see after clicking it.
@@ -42,31 +42,6 @@ class QdnNotificationCounts
         return 0;
     }
 
-    private static function departmentOrApproverCount(string $status, ?string $department): int
-    {
-        $approvees = CurrentEmployee::approveeIds();
-        // Authify and masterlist department, case-insensitive (same as
-        // QdnWorkflowController::departmentOrApproverQueue).
-        $departments = array_values(array_unique(array_filter(array_map(
-            fn($d) => CurrentEmployee::normalizeDepartment($d),
-            CurrentEmployee::departmentCandidates()
-        ))));
-        if (!$departments && !$approvees) {
-            return 0;
-        }
-
-        return Qdn::where('status', $status)
-            ->where(function ($q) use ($departments, $approvees) {
-                if ($departments) {
-                    $q->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(issued_department))'), $departments);
-                }
-                if ($approvees) {
-                    $q->orWhereHas('validation', fn($v) => $v->whereIn('issued_to_employee_id', $approvees));
-                }
-            })
-            ->count();
-    }
-
     public static function forCurrentEmployee(): array
     {
         $department = CurrentEmployee::department();
@@ -85,33 +60,28 @@ class QdnNotificationCounts
             // cover "needs your action right now," so this one is the
             // department's overall still-open count (everything except
             // the two terminal statuses).
-            'issued' => $safe(fn() => $department
-                ? Qdn::whereIn('status', Qdn::DEPARTMENT_VISIBLE_STATUSES)
+            'issued' => $safe(fn() => ($query = \App\Support\IssuedDepartmentAccess::queueQuery())
+                ? $query->whereIn('status', Qdn::DEPARTMENT_VISIBLE_STATUSES)
                 ->whereNotIn('status', [Qdn::STATUS_CLOSED, Qdn::STATUS_INVALID_DISPOSITION])
-                ->where('issued_department', $department)
                 ->count()
                 : 0),
 
-            // Department queue plus QDNs whose Issued To employee lists
-            // this user as approver1/2/3, same scope as rcaIndex.
-            'rca' => $safe(fn() => self::departmentOrApproverCount(Qdn::STATUS_FOR_DEPT_RCA, $department)),
-
-            // Department queue plus QDNs whose Issued To employee lists
-            // this user as approver1/2/3, same scope as capaIndex.
-            'capa' => $safe(fn() => self::departmentOrApproverCount(Qdn::STATUS_FOR_DEPT_CAPA, $department)),
-
-            // Supervisor / Section Head / Engineer / Manager of the Issued To
-            // department, plus the Issued To employee's approver1/2/3 -- the
-            // same query as QdnWorkflowController::approvalIndex.
-            'approval' => $safe(fn() => ($query = \App\Http\Controllers\QdnWorkflowController::approvalQueueQuery())
+            // Containment (right after PE Validation), for the Issued To
+            // departments -- same scope as QdnWorkflowController::containmentIndex.
+            'containment' => $safe(fn() => ($query = \App\Http\Controllers\QdnWorkflowController::containmentQueueQuery())
                 ? $query->count()
                 : 0),
 
-            // PE Queue: same two statuses PeQueueController::index lists
-            // (For PE Validation and Assigning + For PE Validation of RCA).
+            // QDNs where one of MY Issued To departments hasn't submitted
+            // RCA / CAPA yet -- same scope as rcaIndex / capaIndex.
+            'rca' => $safe(fn() => \App\Http\Controllers\QdnWorkflowController::departmentQueueCount('rca_submitted_at')),
+            'capa' => $safe(fn() => \App\Http\Controllers\QdnWorkflowController::departmentQueueCount('capa_submitted_at')),
+
+            // PE Queue: same status PeQueueController::index lists
+            // (For PE Validation and Assigning).
             // Shared queue for all of Department: PE, zero for everyone else.
             'peQueue' => $safe(fn() => CurrentEmployee::isPe()
-                ? Qdn::whereIn('status', [Qdn::STATUS_PENDING_PE, Qdn::STATUS_FOR_PE_RCA_VALIDATION])->count()
+                ? Qdn::where('status', Qdn::STATUS_PENDING_PE)->count()
                 : 0),
 
             // PE / EE / QA / Production approval: QDNs still waiting on MY department.

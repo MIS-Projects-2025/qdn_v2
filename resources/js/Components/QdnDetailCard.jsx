@@ -12,18 +12,22 @@ import {
 } from "lucide-react";
 import StatusRoadmap from "@/Components/StatusRoadmap";
 import QdnPhotos from "@/Components/QdnPhotos";
-import QdnIssuanceFields, {
-    QdnValidationFields,
-    isOthersQdn,
-} from "@/Components/QdnIssuanceFields";
+import IssuedToProductionLine from "@/Components/IssuedToProductionLine";
+import QdnIssuanceFields, { QdnValidationFields, isOthersQdn } from "@/Components/QdnIssuanceFields";
 import { Timeline, TimelineItem } from "@/Components/Timeline";
+import QdnDetailsEditable from "@/Components/QdnDetailsEditable";
 
 /**
  * Read-only "everything about this QDN" card -- the base fields from
- * Create QDN, plus whichever of RCA / CAPA / Dept Approval / QA
- * Verification / original PE validation data has been recorded so far.
+ * Create QDN, plus whichever of PE Validation / Containment / RCA / CAPA /
+ * PE-EE-QA-Production Approval / QA Verification has been recorded so far.
+ *
+ * A QDN can be issued to several departments (qdn.issued_departments). RCA
+ * and CAPA are shown per department. Containment is its own section right
+ * after PE Validation. Dept Approval only appears on older QDNs that went
+ * through that (now removed) step.
  * Shared by every workflow stage's Show page (Qdn/Rca/Show,
- * Qdn/PeRca/Show, Qdn/Capa/Show, Qdn/Approval/Show,
+ * Qdn/Containment/Show, Qdn/Capa/Show,
  * Qdn/QaVerification/Show) and Qdn/Records/Show, so the full record only
  * has to be laid out once.
  *
@@ -31,23 +35,22 @@ import { Timeline, TimelineItem } from "@/Components/Timeline";
  * loads it; the per-stage controllers don't, since they only need the
  * base + in-progress workflow fields).
  *
- * `showAll` (Qdn/Records/Show): render CAPA, Dept Approval, PE / EE / QA /
+ * `showAll` (Qdn/Records/Show): render Containment, RCA, CAPA, PE / EE / QA /
  * Production Approval and QA Verification even before they happen, marked
  * "Not submitted yet" / "Pending", so the record view always lists every
  * stage. The PE / EE / QA / Production section needs
  * qdn.cross_approval_summary (QdnController@recordShow) and
  * qdn.cross_approvals for earlier rounds.
  */
-export default function QdnDetailCard({
-    qdn,
-    formLayout = false,
-    showAll = false,
-}) {
-    const hasCapa =
-        qdn.capa_containment_lots?.length > 0 ||
-        qdn.capa_corrections?.length > 0 ||
-        !!qdn.capa_corrective_what ||
-        !!qdn.capa_submitted_at;
+export default function QdnDetailCard({ qdn, formLayout = false, showAll = false }) {
+    const depts = departmentsOf(qdn);
+    const anyRca = depts.some((d) => d.rca_causes.length > 0 || d.rca_submitted_at);
+    const anyCapa = depts.some(
+        (d) => d.capa_corrections.length > 0 || !!d.capa_corrective_what || !!d.capa_submitted_at,
+    );
+    const hasContainment =
+        !!qdn.containment_answer || (qdn.capa_containment_lots?.length ?? 0) > 0;
+    const returns = qdn.capa_returns ?? [];
 
     return (
         <>
@@ -60,151 +63,115 @@ export default function QdnDetailCard({
                 </section>
             ) : (
                 <>
-                    <section className="qdn-readonly-summary">
-                        <h2>Details of Issuance</h2>
-                        <dl>
-                            <dt>QDN No</dt>
-                            <dd>{qdn.qdn_no}</dd>
-                            <dt>Status</dt>
-                            <dd>{qdn.status_label ?? qdn.status}</dd>
-                            <dt>Customer</dt>
-                            <dd>{qdn.customer_name}</dd>
-                            <dt>Lot ID</dt>
-                            <dd>{qdn.lot_id}</dd>
-                            <dt>Lot Qty</dt>
-                            <dd>{qdn.lot_qty}</dd>
-                            <dt>Device Name</dt>
-                            <dd>{qdn.device_name}</dd>
-                            <dt>Package Type</dt>
-                            <dd>{qdn.package_name}</dd>
-                            <dt>Machine No</dt>
-                            <dd>{qdn.machine_num}</dd>
-                            <dt>Detection Area</dt>
-                            <dd>{qdn.detection_area}</dd>
-                            <dt>Date &amp; Time of Detection</dt>
-                            <dd>
-                                {qdn.detected_at
-                                    ? new Date(qdn.detected_at).toLocaleString()
-                                    : "—"}
-                            </dd>
-                            <dt>Type of Non-Conformity / Failure Mode</dt>
-                            <dd>{qdn.nonconformity_name}</dd>
-                            <dt>Classification</dt>
-                            <dd>{qdn.classification}</dd>
-                            <dt>Issued By</dt>
-                            <dd>{qdn.issued_by}</dd>
-                            {qdn.issuing_department && (
-                                <>
-                                    <dt>Issuing Department</dt>
-                                    <dd>{qdn.issuing_department}</dd>
-                                </>
-                            )}
-                            <dt>Issued Department</dt>
-                            <dd>{qdn.issued_department ?? "—"}</dd>
-                        </dl>
+                <section className="qdn-readonly-summary">
+                    <h2>Details of Issuance</h2>
+                    <dl>
+                        <dt>QDN No</dt>
+                        <dd>{qdn.qdn_no}</dd>
+                        <dt>Status</dt>
+                        <dd>{qdn.status_label ?? qdn.status}</dd>
+                        <dt>Customer</dt>
+                        <dd>{qdn.customer_name}</dd>
+                        <dt>Lot ID</dt>
+                        <dd>{qdn.lot_id}</dd>
+                        <dt>Lot Qty</dt>
+                        <dd>{qdn.lot_qty}</dd>
+                        <dt>Device Name</dt>
+                        <dd>{qdn.device_name}</dd>
+                        <dt>Package Type</dt>
+                        <dd>{qdn.package_name}</dd>
+                        <dt>Machine No</dt>
+                        <dd>{qdn.machine_num}</dd>
+                        <dt>Detection Area</dt>
+                        <dd>{qdn.detection_area}</dd>
+                        <dt>Date &amp; Time of Detection</dt>
+                        <dd>
+                            {qdn.detected_at
+                                ? new Date(qdn.detected_at).toLocaleString()
+                                : "—"}
+                        </dd>
+                        <dt>Type of Non-Conformity / Failure Mode</dt>
+                        <dd>{qdn.nonconformity_name}</dd>
+                        <dt>Classification</dt>
+                        <dd>{qdn.classification}</dd>
+                        <dt>Issued By</dt>
+                        <dd>{qdn.issued_by}</dd>
+                        {qdn.issuing_department && (
+                            <>
+                                <dt>Issuing Department</dt>
+                                <dd>{qdn.issuing_department}</dd>
+                            </>
+                        )}
+                        <dt>Issued Department</dt>
+                        <dd>{issuedDepartmentNames(qdn) || "—"}</dd>
+                        <IssuedToProductionLine qdnId={qdn.id} qdn={qdn} />
+                    </dl>
 
-                        <h3>Details of Non-Conformity / Failure Mode</h3>
-                        <div
-                            className="qdn-rte-content qdn-readonly-html"
-                            dangerouslySetInnerHTML={{ __html: qdn.details }}
-                        />
-                    </section>
+                    <QdnDetailsEditable
+                        qdn={qdn}
+                        heading={<h3>Details of Non-Conformity / Failure Mode</h3>}
+                    />
+                </section>
 
-                    <QdnPhotos qdnId={qdn.id} />
+                <QdnPhotos qdnId={qdn.id} />
                 </>
             )}
 
-            {(qdn.validation || qdn.pe_disposition) && (
+            {(qdn.validation || qdn.pe_disposition || qdn.issued_departments?.length > 0) && (
                 <section className="qdn-readonly-summary qdn-issuance-form">
                     <h2>{isOthersQdn(qdn) ? "Issued To" : "PE Validation"}</h2>
                     <QdnValidationFields qdn={qdn} />
                 </section>
             )}
 
-            {qdn.rca_causes?.length > 0 && (
+            {(hasContainment || (showAll && qdn.status !== "pending_pe")) && (
+                <ContainmentSection qdn={qdn} />
+            )}
+
+            {(anyRca || showAll) && (
                 <section className="qdn-readonly-summary">
                     <h2>Root Cause Analysis (RCA)</h2>
-                    <dl>
-                        <dt>Submitted By</dt>
-                        <dd>{qdn.rca_submitted_by ?? "—"}</dd>
-                        <dt>Submitted At</dt>
-                        <dd>
-                            {qdn.rca_submitted_at
-                                ? new Date(
-                                      qdn.rca_submitted_at,
-                                  ).toLocaleString()
-                                : "—"}
-                        </dd>
-                        <dt>PE Validated By</dt>
-                        <dd>{qdn.rca_validated_by ?? "—"}</dd>
-                        <dt>PE Validated At</dt>
-                        <dd>
-                            {qdn.rca_validated_at
-                                ? new Date(
-                                      qdn.rca_validated_at,
-                                  ).toLocaleString()
-                                : "—"}
-                        </dd>
-                        <dt>PE Remarks</dt>
-                        <dd>{qdn.rca_validation_remarks || "—"}</dd>
-                    </dl>
-
-                    <Timeline>
-                        <TimelineItem
-                            icon={AlertTriangle}
-                            title="Root Cause of Event"
-                        >
-                            <RcaCauseTable rows={qdn.rca_causes} type="event" />
-                        </TimelineItem>
-                        <TimelineItem
-                            icon={ArrowUpRight}
-                            title="Root Cause of Escape"
-                        >
-                            <RcaCauseTable
-                                rows={qdn.rca_causes}
-                                type="escape"
-                            />
-                        </TimelineItem>
-                        <TimelineItem icon={Settings} title="System Cause">
-                            <RcaCauseTable
-                                rows={qdn.rca_causes}
-                                type="system"
-                            />
-                        </TimelineItem>
-                    </Timeline>
+                    {depts.length === 0 && <PendingNote>RCA not submitted yet.</PendingNote>}
+                    {depts.map((d) => (
+                        <div key={d.id} className="qdn-dept-block">
+                            {(depts.length > 1 || d.department) && (
+                                <h3>{deptHeading(d)}</h3>
+                            )}
+                            <dl>
+                                <dt>Submitted By</dt>
+                                <dd>{d.rca_submitted_by ?? "—"}</dd>
+                                <dt>Submitted At</dt>
+                                <dd>
+                                    {d.rca_submitted_at
+                                        ? new Date(d.rca_submitted_at).toLocaleString()
+                                        : "Not submitted yet"}
+                                </dd>
+                            </dl>
+                            {d.rca_causes.length > 0 && (
+                                <Timeline>
+                                    <TimelineItem icon={AlertTriangle} title="Root Cause of Event">
+                                        <RcaCauseTable rows={d.rca_causes} type="event" />
+                                    </TimelineItem>
+                                    <TimelineItem icon={ArrowUpRight} title="Root Cause of Escape">
+                                        <RcaCauseTable rows={d.rca_causes} type="escape" />
+                                    </TimelineItem>
+                                    <TimelineItem icon={Settings} title="System Cause">
+                                        <RcaCauseTable rows={d.rca_causes} type="system" />
+                                    </TimelineItem>
+                                </Timeline>
+                            )}
+                        </div>
+                    ))}
                 </section>
             )}
 
-            {showAll && !(qdn.rca_causes?.length > 0) && (
-                <section className="qdn-readonly-summary">
-                    <h2>Root Cause Analysis (RCA)</h2>
-                    <PendingNote>RCA not submitted yet.</PendingNote>
-                </section>
-            )}
-
-            {(hasCapa || showAll) && (
+            {(anyCapa || showAll) && (
                 <section className="qdn-readonly-summary">
                     <h2>Corrective &amp; Preventive Action (CAPA)</h2>
-                    {!hasCapa && (
-                        <PendingNote>CAPA not submitted yet.</PendingNote>
-                    )}
+                    {depts.length === 0 && <PendingNote>CAPA not submitted yet.</PendingNote>}
                     <dl>
                         <dt>Current Round</dt>
                         <dd>{qdn.capa_round ?? 1}</dd>
-                        <dt>Submitted By</dt>
-                        <dd>{qdn.capa_submitted_by ?? "—"}</dd>
-                        <dt>Submitted At</dt>
-                        <dd>
-                            {qdn.capa_submitted_at
-                                ? new Date(
-                                      qdn.capa_submitted_at,
-                                  ).toLocaleString()
-                                : "—"}
-                        </dd>
-                        <dt>Containment Action</dt>
-                        <dd>{qdn.capa_containment_checked ? "Yes" : "No"}</dd>
-                        <dt>Correction Action</dt>
-                        <dd>{qdn.capa_correction_checked ? "Yes" : "No"}</dd>
                     </dl>
 
                     {qdn.capa_details && (
@@ -212,55 +179,64 @@ export default function QdnDetailCard({
                             <h3>CAPA Details</h3>
                             <div
                                 className="qdn-rte-content qdn-readonly-html"
-                                dangerouslySetInnerHTML={{
-                                    __html: qdn.capa_details,
-                                }}
+                                dangerouslySetInnerHTML={{ __html: qdn.capa_details }}
                             />
                         </>
                     )}
 
-                    {/* Every round ever submitted, newest first, plus the
-                        return/rejection note for any round that was sent
-                        back. Rows are never deleted on resubmission (see
-                        QdnWorkflowController@capaStore), so this is the
-                        full CAPA back-and-forth history, not just the
-                        current round. */}
-                    <CapaRoundHistory
-                        containmentLots={qdn.capa_containment_lots ?? []}
-                        corrections={qdn.capa_corrections ?? []}
-                        returns={qdn.capa_returns ?? []}
-                    />
-
-                    <Timeline>
-                        <TimelineItem
-                            icon={CheckSquare}
-                            title="Corrective Action (current)"
-                        >
+                    {depts.map((d) => (
+                        <div key={d.id} className="qdn-dept-block">
+                            {(depts.length > 1 || d.department) && (
+                                <h3>{deptHeading(d)}</h3>
+                            )}
                             <dl>
-                                <dt>What</dt>
-                                <dd>{qdn.capa_corrective_what || "—"}</dd>
-                                <dt>Responsible</dt>
+                                <dt>Submitted By</dt>
+                                <dd>{d.capa_submitted_by ?? "—"}</dd>
+                                <dt>Submitted At</dt>
                                 <dd>
-                                    {qdn.capa_corrective_responsible_name ??
-                                        "—"}
+                                    {d.capa_submitted_at
+                                        ? new Date(d.capa_submitted_at).toLocaleString()
+                                        : "Not submitted yet"}
                                 </dd>
-                                <dt>When</dt>
-                                <dd>
-                                    {qdn.capa_corrective_when
-                                        ? new Date(
-                                              qdn.capa_corrective_when,
-                                          ).toLocaleDateString()
-                                        : "—"}
-                                </dd>
-                                <dt>Status</dt>
-                                <dd>{qdn.capa_corrective_status ?? "—"}</dd>
+                                <dt>Correction Action</dt>
+                                <dd>{d.capa_correction_checked ? "Yes" : "No"}</dd>
                             </dl>
-                        </TimelineItem>
-                    </Timeline>
+
+                            {/* Every round this department submitted, newest first. */}
+                            <CapaRoundHistory
+                                containmentLots={[]}
+                                corrections={d.capa_corrections}
+                                returns={[]}
+                            />
+
+                            <Timeline>
+                                <TimelineItem icon={CheckSquare} title="Corrective Action (current)">
+                                    <dl>
+                                        <dt>What</dt>
+                                        <dd style={{ whiteSpace: "pre-line" }}>{d.capa_corrective_what || "—"}</dd>
+                                        <dt>Responsible</dt>
+                                        <dd>{d.capa_corrective_responsible_name ?? "—"}</dd>
+                                        <dt>When</dt>
+                                        <dd>
+                                            {d.capa_corrective_when
+                                                ? new Date(d.capa_corrective_when).toLocaleDateString()
+                                                : "—"}
+                                        </dd>
+                                        <dt>Status</dt>
+                                        <dd>{d.capa_corrective_status ?? "—"}</dd>
+                                    </dl>
+                                </TimelineItem>
+                            </Timeline>
+                        </div>
+                    ))}
+
+                    <ReturnNotes returns={returns} />
                 </section>
             )}
 
-            {(qdn.capa_approval_status || showAll) && (
+            {/* Dept Approval was removed from the workflow; older QDNs that
+                went through it still show the decision. */}
+            {qdn.capa_approval_status && (
                 <section className="qdn-readonly-summary">
                     <h2>
                         <Stamp
@@ -270,25 +246,21 @@ export default function QdnDetailCard({
                                 marginRight: 6,
                             }}
                         />
-                        Dept Approval
+                        Dept Approval (before this step was removed)
                     </h2>
                     <dl>
                         <dt>Decision</dt>
                         <dd>
-                            {!qdn.capa_approval_status
-                                ? "Pending"
-                                : qdn.capa_approval_status === "correct"
-                                  ? "Correct"
-                                  : "Wrong (returned for update)"}
+                            {qdn.capa_approval_status === "correct"
+                                ? "Correct"
+                                : "Wrong (returned for update)"}
                         </dd>
                         <dt>By</dt>
                         <dd>{qdn.capa_approved_by ?? "—"}</dd>
                         <dt>At</dt>
                         <dd>
                             {qdn.capa_approved_at
-                                ? new Date(
-                                      qdn.capa_approved_at,
-                                  ).toLocaleString()
+                                ? new Date(qdn.capa_approved_at).toLocaleString()
                                 : "—"}
                         </dd>
                         <dt>Remarks</dt>
@@ -334,15 +306,169 @@ export default function QdnDetailCard({
     );
 }
 
+/** "Production, Equipment Engineering" -- every Issued To department. */
+export function issuedDepartmentNames(qdn) {
+    const names = [...new Set((qdn.issued_departments ?? []).map((d) => d.department).filter(Boolean))];
+    return names.length ? names.join(", ") : qdn.issued_department ?? "";
+}
+
+function deptHeading(d) {
+    return `${d.department ?? "Issued To department"}${d.issued_to_name ? ` — ${d.issued_to_name}` : ""}`;
+}
+
+/**
+ * The QDN's Issued To departments with their RCA cause rows and CAPA
+ * correction rows attached. Falls back to one department built from the
+ * QDN's own columns for records that have no qdn_issued_departments rows.
+ */
+function departmentsOf(qdn) {
+    const causes = qdn.rca_causes ?? [];
+    const corrections = qdn.capa_corrections ?? [];
+    const rows = qdn.issued_departments ?? [];
+
+    if (rows.length > 0) {
+        return rows.map((d) => ({
+            ...d,
+            rca_causes: d.rca_causes ?? causes.filter((c) => c.qdn_issued_department_id === d.id),
+            capa_corrections: d.capa_corrections ?? corrections.filter((c) => c.qdn_issued_department_id === d.id),
+        }));
+    }
+
+    if (!(causes.length || corrections.length || qdn.rca_submitted_at || qdn.capa_submitted_at || qdn.capa_corrective_what)) {
+        return [];
+    }
+
+    return [
+        {
+            id: "legacy",
+            department: qdn.issued_department,
+            issued_to_name: qdn.validation?.issued_to_name,
+            rca_causes: causes,
+            rca_submitted_by: qdn.rca_submitted_by,
+            rca_submitted_at: qdn.rca_submitted_at,
+            capa_corrections: corrections,
+            capa_correction_checked: qdn.capa_correction_checked,
+            capa_corrective_what: qdn.capa_corrective_what,
+            capa_corrective_responsible_name: qdn.capa_corrective_responsible_name,
+            capa_corrective_when: qdn.capa_corrective_when,
+            capa_corrective_status: qdn.capa_corrective_status,
+            capa_submitted_by: qdn.capa_submitted_by,
+            capa_submitted_at: qdn.capa_submitted_at,
+        },
+    ];
+}
+
+/**
+ * Containment -- answered once, right after PE Validation: Yes (lots) or
+ * No (remarks). Older QDNs recorded containment lots inside CAPA; those
+ * lots are shown here too.
+ */
+function ContainmentSection({ qdn }) {
+    const lots = qdn.capa_containment_lots ?? [];
+    const answer = qdn.containment_answer;
+
+    return (
+        <section className="qdn-readonly-summary">
+            <h2>
+                <ShieldCheck size={18} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+                Containment
+            </h2>
+            {!answer && lots.length === 0 && <PendingNote>Containment not submitted yet.</PendingNote>}
+            {(answer || lots.length > 0) && (
+                <dl>
+                    <dt>Containment needed?</dt>
+                    <dd>
+                        {answer === "yes"
+                            ? "Yes"
+                            : answer === "no"
+                              ? "No"
+                              : "Yes (recorded with CAPA, before Containment became its own step)"}
+                    </dd>
+                    {answer && (
+                        <>
+                            <dt>By</dt>
+                            <dd>{qdn.containment_submitted_by ?? "—"}</dd>
+                            <dt>At</dt>
+                            <dd>
+                                {qdn.containment_submitted_at
+                                    ? new Date(qdn.containment_submitted_at).toLocaleString()
+                                    : "—"}
+                            </dd>
+                        </>
+                    )}
+                    {answer === "no" && (
+                        <>
+                            <dt>Remarks</dt>
+                            <dd style={{ whiteSpace: "pre-line" }}>{qdn.containment_remarks || "—"}</dd>
+                        </>
+                    )}
+                </dl>
+            )}
+            {lots.length > 0 && <ContainmentLotsTable lots={lots} />}
+        </section>
+    );
+}
+
+function ContainmentLotsTable({ lots }) {
+    return (
+        <table className="qdn-table">
+            <thead>
+                <tr>
+                    <th>Date Processed</th>
+                    <th>Lot ID</th>
+                    <th>Part Name</th>
+                    <th>Qty</th>
+                    <th>Inspected By</th>
+                    <th>Status</th>
+                    <th>Remarks</th>
+                    <th>Result of Inspection</th>
+                </tr>
+            </thead>
+            <tbody>
+                {lots.map((lot) => (
+                    <tr key={lot.id}>
+                        <td>{lot.date_processed ? new Date(lot.date_processed).toLocaleString() : "—"}</td>
+                        <td>{lot.lot_id}</td>
+                        <td>{lot.part_name}</td>
+                        <td>{lot.qty}</td>
+                        <td>{lot.inspected_by_name ?? lot.inspected_by_employee_id}</td>
+                        <td>{lot.status}</td>
+                        <td dangerouslySetInnerHTML={{ __html: lot.remarks || "" }} />
+                        <td>{lot.result_of_inspection}</td>
+                    </tr>
+                ))}
+            </tbody>
+        </table>
+    );
+}
+
+/** Every time the QDN was sent back (QA "No", PE/EE/QA/Production disapproval, older Dept Approval "Wrong"). */
+function ReturnNotes({ returns }) {
+    if (!returns.length) return null;
+
+    return (
+        <div className="qdn-capa-history">
+            <h3>Returned</h3>
+            {returns.map((r) => (
+                <p className="qdn-capa-return-note" key={r.id}>
+                    <RotateCcw size={14} style={{ verticalAlign: "text-bottom", marginRight: 4 }} />
+                    Round {r.round ?? 1}: returned by <strong>{r.returned_by ?? "—"}</strong>
+                    {r.stage === "qa"
+                        ? " (QA Verification, CAPA reopened)"
+                        : r.stage === "cross_approval"
+                          ? " (PE / EE / QA / Production Disapproved, returned to RCA)"
+                          : " (Dept Approval)"}
+                    {r.returned_at ? ` on ${new Date(r.returned_at).toLocaleString()}` : ""}
+                    {r.remarks ? `: "${r.remarks}"` : ""}
+                </p>
+            ))}
+        </div>
+    );
+}
+
 function PendingNote({ children }) {
     return (
-        <p
-            style={{
-                color: "#6b7280",
-                fontStyle: "italic",
-                margin: "0 0 12px",
-            }}
-        >
+        <p style={{ color: "#6b7280", fontStyle: "italic", margin: "0 0 12px" }}>
             {children}
         </p>
     );
@@ -369,11 +495,7 @@ function CrossApprovalSection({ summary, history, round }) {
                         className={`qdn-cross-card ${a.approved ? "is-approved" : "is-pending"}`}
                     >
                         <div className="qdn-cross-card-head">
-                            {a.approved ? (
-                                <CheckCircle2 size={18} />
-                            ) : (
-                                <Clock size={18} />
-                            )}
+                            {a.approved ? <CheckCircle2 size={18} /> : <Clock size={18} />}
                             <strong>{a.label}</strong>
                         </div>
                         {a.approved ? (
@@ -381,22 +503,12 @@ function CrossApprovalSection({ summary, history, round }) {
                                 <div className="qdn-cross-status">Approved</div>
                                 <div className="qdn-cross-meta">
                                     {a.approved_by}
-                                    {a.approved_by_title
-                                        ? `, ${a.approved_by_title}`
-                                        : ""}
+                                    {a.approved_by_title ? `, ${a.approved_by_title}` : ""}
                                 </div>
                                 <div className="qdn-cross-meta">
-                                    {a.approved_at
-                                        ? new Date(
-                                              a.approved_at,
-                                          ).toLocaleString()
-                                        : ""}
+                                    {a.approved_at ? new Date(a.approved_at).toLocaleString() : ""}
                                 </div>
-                                {a.remarks && (
-                                    <div className="qdn-cross-remarks">
-                                        “{a.remarks}”
-                                    </div>
-                                )}
+                                {a.remarks && <div className="qdn-cross-remarks">“{a.remarks}”</div>}
                             </>
                         ) : (
                             <div className="qdn-cross-status">Pending</div>
@@ -423,16 +535,12 @@ function CrossApprovalSection({ summary, history, round }) {
                             {earlier.map((a) => (
                                 <tr key={a.id}>
                                     <td>{a.round ?? 1}</td>
-                                    <td>
-                                        {a.department_name ?? a.department_key}
-                                    </td>
+                                    <td>{a.department_name ?? a.department_key}</td>
                                     <td>{a.approved_by_name ?? "—"}</td>
                                     <td>{a.approved_by_title ?? "—"}</td>
                                     <td>
                                         {a.approved_at
-                                            ? new Date(
-                                                  a.approved_at,
-                                              ).toLocaleString()
+                                            ? new Date(a.approved_at).toLocaleString()
                                             : "—"}
                                     </td>
                                     <td>{a.remarks || "—"}</td>
@@ -597,8 +705,8 @@ function CapaRoundHistory({ containmentLots, corrections, returns }) {
                                 {r.stage === "qa"
                                     ? " (QA Verification)"
                                     : r.stage === "cross_approval"
-                                      ? " (PE / EE / QA / Production Disapproved, returned to RCA)"
-                                      : " (Dept Approval)"}
+                                    ? " (PE / EE / QA / Production Disapproved, returned to RCA)"
+                                    : " (Dept Approval)"}
                                 {r.returned_at
                                     ? ` on ${new Date(r.returned_at).toLocaleString()}`
                                     : ""}
@@ -633,9 +741,7 @@ function RcaCauseTable({ rows, type }) {
                         {filtered.map((r) => (
                             <tr key={r.id}>
                                 <td>{r.reason_root_cause_name ?? "—"}</td>
-                                <td className="qdn-rca-cause-text">
-                                    {r.cause ?? "—"}
-                                </td>
+                                <td className="qdn-rca-cause-text">{r.cause ?? "—"}</td>
                                 <td>{r.defect_source_name ?? "—"}</td>
                                 <td>{r.responsible_employee_name ?? "—"}</td>
                             </tr>

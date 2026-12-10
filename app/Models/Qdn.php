@@ -65,7 +65,17 @@ class Qdn extends Model
         'capa_corrective_responsible_name',
         'capa_corrective_when',
         'capa_corrective_status',
+        'containment_answer',
+        'containment_remarks',
+        'containment_submitted_by',
+        'containment_submitted_at',
     ];
+
+    // Split Lot disposition: the new lots PE entered in the Split Lot modal.
+    // Always loaded so every page that shows the PE Validation section
+    // (QdnDetailCard -> QdnValidationFields) gets them without each
+    // controller having to load them.
+    protected $with = ['splitLots'];
 
     protected $casts = [
         'detected_at' => 'datetime',
@@ -81,45 +91,70 @@ class Qdn extends Model
         'capa_correction_checked' => 'boolean',
         'capa_corrective_when' => 'date',
         'capa_round' => 'integer',
+        'containment_submitted_at' => 'datetime',
     ];
 
     public const STATUS_PENDING_PE = 'pending_pe';
     // Legacy -- rows already in this state from before the workflow was
-    // expanded. New QDNs marked valid now go straight to
-    // STATUS_FOR_DEPT_RCA instead (see PeValidationController@store).
+    // expanded.
     public const STATUS_ISSUED = 'issued';
     public const STATUS_INVALID = 'invalid';
+    // Right after PE Validation (or Create QDN for Customer: Others): one of
+    // the Issued To departments answers Containment -- Yes (first 3 lots)
+    // or No (remarks). See QdnWorkflowController@containmentStore.
+    public const STATUS_FOR_CONTAINMENT = 'for_containment';
+    // After Containment: every Issued To department answers its own RCA
+    // (qdn_issued_departments), at the same time. When all have submitted,
+    // the QDN moves to STATUS_FOR_DEPT_CAPA.
     public const STATUS_FOR_DEPT_RCA = 'for_dept_rca';
-    public const STATUS_FOR_PE_RCA_VALIDATION = 'for_pe_rca_validation';
+    // Every Issued To department answers its own CAPA. When all have
+    // submitted, the QDN moves to STATUS_FOR_CROSS_APPROVAL.
     public const STATUS_FOR_DEPT_CAPA = 'for_dept_capa';
+    // Legacy -- the short-lived combined RCA / CAPA step. Migration
+    // 2026_12_10_000001 moves every QDN off it. Kept for old labels only.
+    public const STATUS_FOR_DEPT_RCA_CAPA = 'for_dept_rca_capa';
+    // Legacy -- the Dept Approval step was removed; QDNs that were waiting
+    // there were moved on to STATUS_FOR_CROSS_APPROVAL.
     public const STATUS_FOR_DEPT_APPROVAL = 'for_dept_approval';
-    // After Dept Approval: one Supervisor/Section Head/Manager each from
-    // Process Engineering, Equipment Engineering, QA and Production must approve.
-    // See QdnCrossApprovalController.
+    // After every department's RCA + CAPA: one Supervisor/Section
+    // Head/Manager each from Process Engineering, Equipment Engineering, QA
+    // and Production must approve. See QdnCrossApprovalController.
     public const STATUS_FOR_CROSS_APPROVAL = 'for_cross_approval';
     public const STATUS_FOR_QA_VERIFICATION = 'for_qa_verification';
     public const STATUS_CLOSED = 'closed';
-    // PE's post-RCA disposition was "Invalid" -- distinct from
-    // STATUS_INVALID, which means PE rejected the QDN at the very first
-    // pending_pe step, before any department ever touched it. A QDN
-    // reaching this status has already been through RCA; it closes here
-    // (no CAPA) but stays fully visible in QDN Records / the department's
-    // history, same as every other terminal status. See
-    // QdnWorkflowController@peRcaStore.
+    // PE's post-RCA disposition was "Invalid" (retired step), older QDNs only.
     public const STATUS_INVALID_DISPOSITION = 'invalid_disposition';
 
     public const STATUS_LABELS = [
         self::STATUS_PENDING_PE => 'For PE Validation and Assigning',
         self::STATUS_ISSUED => 'Issued',
         self::STATUS_INVALID => 'Invalid',
+        self::STATUS_FOR_CONTAINMENT => 'For Containment',
+        self::STATUS_FOR_DEPT_RCA_CAPA => 'For Dept RCA / CAPA',
         self::STATUS_FOR_DEPT_RCA => 'For Dept RCA',
-        self::STATUS_FOR_PE_RCA_VALIDATION => 'For PE Validation of RCA',
-        self::STATUS_FOR_DEPT_CAPA => 'For Department CAPA',
+        self::STATUS_FOR_DEPT_CAPA => 'For Dept CAPA',
         self::STATUS_FOR_DEPT_APPROVAL => 'For Dept Approval',
         self::STATUS_FOR_CROSS_APPROVAL => 'For PE / EE / QA / Production Approval',
         self::STATUS_FOR_QA_VERIFICATION => 'For QA Verification',
         self::STATUS_CLOSED => 'Closed',
         self::STATUS_INVALID_DISPOSITION => 'Invalid Disposition',
+    ];
+
+    // Containment answer (qdns.containment_answer).
+    public const CONTAINMENT_YES = 'yes';
+    public const CONTAINMENT_NO = 'no';
+
+    // Statuses still moving through the workflow (not closed / invalid).
+    // The legacy for_dept_rca / for_dept_capa / for_dept_approval values are
+    // left out: migration 2026_12_09_000001 moves every QDN off them.
+    public const OPEN_STATUSES = [
+        self::STATUS_PENDING_PE,
+        self::STATUS_ISSUED,
+        self::STATUS_FOR_CONTAINMENT,
+        self::STATUS_FOR_DEPT_RCA,
+        self::STATUS_FOR_DEPT_CAPA,
+        self::STATUS_FOR_CROSS_APPROVAL,
+        self::STATUS_FOR_QA_VERIFICATION,
     ];
 
     public function statusLabel(): string
@@ -128,11 +163,9 @@ class Qdn extends Model
     }
 
     // PE Disposition -- exactly one of these six, now recorded upfront on
-    // PeValidationController@store (PE only reviews a QDN once). Formerly
-    // recorded later on QdnWorkflowController@peRcaStore, after RCA --
-    // that path is kept only for any QDN that was already sitting in
-    // STATUS_FOR_PE_RCA_VALIDATION before this changed; nothing routes a
-    // new QDN there anymore (see QdnWorkflowController@rcaStore).
+    // PeValidationController@store (PE only reviews a QDN once). The old
+    // post-RCA PE step (for_pe_rca_validation) has been removed entirely;
+    // migration 2026_12_09_000001 moves any QDN still there to Dept RCA / CAPA.
     // DISPOSITION_INVALID closes the QDN immediately (STATUS_INVALID);
     // everything else routes it to the selected employee's department for
     // RCA, then straight to CAPA once RCA is submitted.
@@ -170,61 +203,46 @@ class Qdn extends Model
         return self::DISPOSITION_LABELS[$this->pe_disposition] ?? $this->pe_disposition;
     }
 
-    // Dept Approval's decision on the current CAPA round -- Correct routes
-    // to QA Verification; Wrong logs a QdnCapaReturn (stage=approval),
-    // bumps capa_round, and sends the QDN back to STATUS_FOR_DEPT_CAPA.
-    // See QdnWorkflowController@approvalStore.
+    // Legacy Dept Approval decision (step removed) -- still shown on older
+    // QDNs that went through it.
     public const CAPA_APPROVAL_STATUS_CORRECT = 'correct';
     public const CAPA_APPROVAL_STATUS_WRONG = 'wrong';
 
     // QA Verification's "Corrective Action implemented?" radio -- Yes
     // closes the QDN; No logs a QdnCapaReturn (stage=qa), bumps
-    // capa_round, and sends the QDN back to STATUS_FOR_DEPT_CAPA. See
+    // capa_round, and reopens CAPA for every Issued To department. See
     // QdnWorkflowController@qaStore.
     public const QA_CAPA_IMPLEMENTED_YES = 'yes';
     public const QA_CAPA_IMPLEMENTED_NO = 'no';
 
-    // Statuses "owned" by whichever department the QDN was routed to --
-    // the same employee.masterlist DEPARTMENT stored in issued_department.
-    // Used by QdnWorkflowController's assertOwningDepartment() guard and by
-    // IssuedQdnController's broadened "QDNs for My Department" query.
+    // Statuses "owned" by the Issued To departments (qdn_issued_departments).
+    // Used by IssuedQdnController's "QDNs for My Department" page.
     public const DEPARTMENT_OWNED_STATUSES = [
+        self::STATUS_FOR_CONTAINMENT,
         self::STATUS_FOR_DEPT_RCA,
         self::STATUS_FOR_DEPT_CAPA,
-        self::STATUS_FOR_DEPT_APPROVAL,
     ];
 
     // Every status a QDN can sit in once it's been routed to a department,
     // i.e. anything the receiving department should be able to see on its
-    // "QDNs for My Department" page -- its own action queues plus the
-    // read-only in-between/final states.
+    // "QDNs for My Department" page.
     public const DEPARTMENT_VISIBLE_STATUSES = [
         self::STATUS_ISSUED,
+        self::STATUS_FOR_CONTAINMENT,
         self::STATUS_FOR_DEPT_RCA,
-        self::STATUS_FOR_PE_RCA_VALIDATION,
         self::STATUS_FOR_DEPT_CAPA,
-        self::STATUS_FOR_DEPT_APPROVAL,
         self::STATUS_FOR_CROSS_APPROVAL,
         self::STATUS_FOR_QA_VERIFICATION,
         self::STATUS_CLOSED,
-        // PE's post-RCA "Invalid" disposition also closes the QDN, but the
-        // department already did RCA work on it -- unlike STATUS_INVALID
-        // (rejected before any department saw it), this one stays in their
-        // history.
         self::STATUS_INVALID_DISPOSITION,
     ];
 
-    // Statuses a QDN can be in while PE reassigns its issuance (department
-    // and/or the specific "Issued To" employee) to someone else --
-    // anything currently "owned" by a department, plus the in-between
-    // for_pe_rca_validation state, since the department that submitted the
-    // RCA is still who the QDN is effectively assigned to at that point.
-    // See QdnReassignController.
+    // Statuses a QDN can be in while PE reassigns one of its Issued To
+    // departments. See QdnReassignController.
     public const REASSIGNABLE_STATUSES = [
+        self::STATUS_FOR_CONTAINMENT,
         self::STATUS_FOR_DEPT_RCA,
-        self::STATUS_FOR_PE_RCA_VALIDATION,
         self::STATUS_FOR_DEPT_CAPA,
-        self::STATUS_FOR_DEPT_APPROVAL,
         self::STATUS_FOR_QA_VERIFICATION,
     ];
 
@@ -265,6 +283,32 @@ class Qdn extends Model
         return $this->hasMany(QdnValidation::class)->orderBy('created_at');
     }
 
+    // Every Issued To department on this QDN (one per department), in the
+    // order PE picked them. Each answers its own RCA and CAPA.
+    public function issuedDepartments(): HasMany
+    {
+        return $this->hasMany(QdnIssuedDepartment::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    /** "Production, Equipment Engineering" -- every Issued To department, or qdns.issued_department. */
+    public function issuedDepartmentNames(): string
+    {
+        $names = $this->relationLoaded('issuedDepartments')
+            ? $this->issuedDepartments->pluck('department')
+            : $this->issuedDepartments()->pluck('department');
+        $names = $names->filter()->unique()->values();
+
+        return $names->isNotEmpty() ? $names->implode(', ') : (string) $this->issued_department;
+    }
+
+    /**
+     * New lots split off the original lot when pe_disposition is split_lot.
+     */
+    public function splitLots(): HasMany
+    {
+        return $this->hasMany(QdnSplitLot::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     // Structured RCA -- Root Cause of Event / Escape / System Cause rows,
     // see QdnRcaCause::TYPE_* and QdnWorkflowController@rcaShow/rcaStore.
     public function rcaCauses(): HasMany
@@ -272,11 +316,10 @@ class Qdn extends Model
         return $this->hasMany(QdnRcaCause::class)->orderBy('sort_order');
     }
 
-    // Structured CAPA -- Containment Action rows ("Insert 3 lots before
-    // and after"), only meaningful when capa_containment_checked is true.
-    // Every round's rows are kept (never deleted on resubmission -- see
-    // QdnWorkflowController@capaStore), so this includes full history,
-    // not just the current round.
+    // Containment lots -- answered once, right after PE Validation, when
+    // containment_answer is 'yes' (see QdnWorkflowController@containmentStore).
+    // Older QDNs also have rows here from when Containment was part of CAPA
+    // (capa_containment_checked).
     public function capaContainmentLots(): HasMany
     {
         return $this->hasMany(QdnCapaContainmentLot::class)->orderBy('round')->orderBy('sort_order');
@@ -290,9 +333,6 @@ class Qdn extends Model
         return $this->hasMany(QdnCapaCorrection::class)->orderBy('round')->orderBy('sort_order');
     }
 
-    // Log of every "sent back for CAPA rework" event -- Dept Approval
-    // marking a submission Wrong, or QA Verification marking Corrective
-    // Action Implemented? No. See QdnCapaReturn.
     public function photos(): HasMany
     {
         return $this->hasMany(QdnPhoto::class)->orderBy('sort_order')->orderBy('id');
@@ -324,6 +364,9 @@ class Qdn extends Model
         return $this->hasMany(QdnCrossApproval::class)->orderBy('approved_at');
     }
 
+    // Log of every "sent back" event -- QA Verification marking Corrective
+    // Action Implemented? No, PE / EE / QA / Production disapproving, or
+    // (older QDNs) Dept Approval marking a CAPA Wrong. See QdnCapaReturn.
     public function capaReturns(): HasMany
     {
         return $this->hasMany(QdnCapaReturn::class)->orderBy('created_at');

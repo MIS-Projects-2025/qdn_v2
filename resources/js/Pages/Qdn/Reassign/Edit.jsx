@@ -11,8 +11,10 @@ import BackLink from '@/Components/BackLink';
  * first, so PE can see the full trail of who issued/reissued this QDN and
  * why before making another change.
  */
-export default function ReassignEdit({ qdn, currentValidation, history }) {
+export default function ReassignEdit({ qdn, currentValidation, issuedDepartments = [], history }) {
     const { data, setData, post, processing, errors } = useForm({
+        // Which Issued To department to reassign (a QDN can have several).
+        issued_department_id: issuedDepartments[0]?.id ?? '',
         issued_to_employee_id: '',
         issued_to_name: '',
         department: '',
@@ -44,18 +46,41 @@ export default function ReassignEdit({ qdn, currentValidation, history }) {
                 <dl>
                     <dt>Status</dt>
                     <dd>{qdn.status_label ?? qdn.status}</dd>
-                    <dt>Issued Department</dt>
-                    <dd>{qdn.issued_department ?? '—'}</dd>
                     <dt>Currently Issued To</dt>
                     <dd>
-                        {currentValidation?.issued_to_name
-                            ? `${currentValidation.issued_to_employee_id} — ${currentValidation.issued_to_name} (${currentValidation.department ?? '—'})`
-                            : '—'}
+                        {issuedDepartments.length > 0
+                            ? issuedDepartments.map((d) => (
+                                  <div key={d.id}>
+                                      {d.issued_to_employee_id} — {d.issued_to_name} ({d.department ?? '—'})
+                                  </div>
+                              ))
+                            : currentValidation?.issued_to_name
+                              ? `${currentValidation.issued_to_employee_id} — ${currentValidation.issued_to_name} (${currentValidation.department ?? '—'})`
+                              : '—'}
                     </dd>
                 </dl>
             </section>
 
             <form onSubmit={handleSubmit} className="qdn-form">
+                {issuedDepartments.length > 1 && (
+                    <div className="qdn-field qdn-field-wide">
+                        <label htmlFor="issued_department_id">Department to reassign</label>
+                        <select
+                            id="issued_department_id"
+                            value={data.issued_department_id}
+                            onChange={(e) => setData('issued_department_id', e.target.value)}
+                        >
+                            {issuedDepartments.map((d) => (
+                                <option key={d.id} value={d.id}>
+                                    {d.department ?? '—'} ({d.issued_to_name ?? d.issued_to_employee_id})
+                                </option>
+                            ))}
+                        </select>
+                        {errors.issued_department_id && (
+                            <p className="qdn-field-error">{errors.issued_department_id}</p>
+                        )}
+                    </div>
+                )}
                 <div className="qdn-field">
                     <label htmlFor="issued_to_employee_id">Reissue To</label>
                     <EmployeeSearchSelect

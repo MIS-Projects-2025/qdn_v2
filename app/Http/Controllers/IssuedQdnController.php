@@ -4,34 +4,29 @@ namespace App\Http\Controllers;
 
 use App\Models\Qdn;
 use App\Support\CurrentEmployee;
+use App\Support\IssuedDepartmentAccess;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Once PE marks a QDN valid, it's routed to the "Issued To" employee's
- * department and enters the RCA -> CAPA -> Approval -> QA Verification
- * workflow (see QdnWorkflowController). This mirrors PeValidationController's
- * PE queue: anyone in that department (per employee.masterlist DEPARTMENT)
- * can see every QDN issued to it, not just the specific person it was
- * assigned to -- and not just while it's sitting in one particular stage.
- * Qdn::DEPARTMENT_VISIBLE_STATUSES covers the whole lifecycle from "issued"
- * through "closed", so this page acts as the department's overall QDN
- * status board, while QdnWorkflowController's per-stage pages are where
- * they actually act on whichever ones are currently theirs to move.
+ * "QDNs for My Department": every QDN with at least one Issued To department
+ * the employee belongs to (or whose Issued To employee they approve for),
+ * across the whole lifecycle (Qdn::DEPARTMENT_VISIBLE_STATUSES). A QDN can
+ * be issued to several departments; each of them sees it here.
  */
 class IssuedQdnController extends Controller
 {
     public function index(): Response
     {
-        $department = CurrentEmployee::department();
+        $query = IssuedDepartmentAccess::queueQuery();
 
         return Inertia::render('Qdn/IssuedIndex', [
-            'department' => $department,
-            'qdns' => $department
-                ? Qdn::whereIn('status', Qdn::DEPARTMENT_VISIBLE_STATUSES)
-                ->where('issued_department', $department)
+            'department' => CurrentEmployee::department(),
+            'qdns' => $query
+                ? $query->whereIn('status', Qdn::DEPARTMENT_VISIBLE_STATUSES)
+                ->with('issuedDepartments')
                 ->orderByDesc('created_at')
-                ->get(['id', 'qdn_no', 'lot_id', 'customer_name', 'device_name', 'classification', 'status', 'created_at'])
+                ->get(['id', 'qdn_no', 'lot_id', 'customer_name', 'device_name', 'classification', 'status', 'issued_department', 'created_at'])
                 ->map(fn(Qdn $qdn) => [
                     'id' => $qdn->id,
                     'qdn_no' => $qdn->qdn_no,
@@ -39,6 +34,7 @@ class IssuedQdnController extends Controller
                     'customer_name' => $qdn->customer_name,
                     'device_name' => $qdn->device_name,
                     'classification' => $qdn->classification,
+                    'issued_department' => $qdn->issuedDepartmentNames(),
                     'status_label' => $qdn->statusLabel(),
                     'created_at' => $qdn->created_at,
                 ])
@@ -48,15 +44,16 @@ class IssuedQdnController extends Controller
 
     public function show(Qdn $qdn): Response
     {
+        $qdn->load('issuedDepartments');
         abort_unless(
-            $qdn->issued_department === CurrentEmployee::department(),
+            IssuedDepartmentAccess::canViewQdn($qdn) || $qdn->issued_department === CurrentEmployee::department(),
             403,
             'This QDN was not issued to your department.'
         );
 
         return Inertia::render('Qdn/IssuedShow', [
             'qdn' => array_merge(
-                $qdn->load(['validation', 'rcaCauses', 'capaContainmentLots', 'capaCorrections'])->toArray(),
+                $qdn->load(['validation', 'issuedDepartments.rcaCauses', 'issuedDepartments.capaCorrections', 'rcaCauses', 'capaContainmentLots', 'capaCorrections', 'capaReturns'])->toArray(),
                 ['status_label' => $qdn->statusLabel()]
             ),
         ]);

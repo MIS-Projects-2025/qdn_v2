@@ -1,10 +1,10 @@
-import { Head, Link } from "@inertiajs/react";
-import { UserCog } from "lucide-react";
-import BackLink from "@/Components/BackLink";
+import { Head, Link } from '@inertiajs/react';
+import { UserCog } from 'lucide-react';
+import BackLink from '@/Components/BackLink';
 
 /**
  * Department: PE's queue of every QDN currently owned by a department
- * (or awaiting PE's RCA validation) -- i.e. every QDN whose "Issued To"
+ * -- i.e. every QDN whose "Issued To"
  * can still meaningfully be corrected. Not scoped to one department, since
  * PE oversees all of them (same authority as the original assignment).
  * Props (from QdnReassignController@index): qdns
@@ -38,9 +38,7 @@ export default function ReassignIndex({ qdns }) {
                 <tbody>
                     {qdns.length === 0 && (
                         <tr>
-                            <td colSpan={9}>
-                                No QDNs are currently in a reassignable state.
-                            </td>
+                            <td colSpan={9}>No QDNs are currently in a reassignable state.</td>
                         </tr>
                     )}
                     {qdns.map((q) => (
@@ -51,7 +49,7 @@ export default function ReassignIndex({ qdns }) {
                             <td>{q.device_name}</td>
                             <td>{q.classification}</td>
                             <td>{q.status_label}</td>
-                            <td>{q.issued_department ?? "—"}</td>
+                            <td>{q.issued_department ?? '—'}</td>
                             <td>{new Date(q.created_at).toLocaleString()}</td>
                             <td>
                                 <Link

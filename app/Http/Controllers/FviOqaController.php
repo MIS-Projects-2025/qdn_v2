@@ -37,16 +37,7 @@ class FviOqaController extends Controller
      * Valid / Invalid and the Dashboard's tabs, so a QDN is on exactly one.
      */
     public const STATES = [
-        'open' => [
-            Qdn::STATUS_PENDING_PE,
-            Qdn::STATUS_ISSUED,
-            Qdn::STATUS_FOR_DEPT_RCA,
-            Qdn::STATUS_FOR_PE_RCA_VALIDATION,
-            Qdn::STATUS_FOR_DEPT_CAPA,
-            Qdn::STATUS_FOR_DEPT_APPROVAL,
-            Qdn::STATUS_FOR_CROSS_APPROVAL,
-            Qdn::STATUS_FOR_QA_VERIFICATION,
-        ],
+        'open' => Qdn::OPEN_STATUSES,
         'closed' => [Qdn::STATUS_CLOSED],
         'invalid' => [Qdn::STATUS_INVALID, Qdn::STATUS_INVALID_DISPOSITION],
     ];

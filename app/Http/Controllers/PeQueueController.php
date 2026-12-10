@@ -11,19 +11,15 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 class PeQueueController extends Controller
 {
     /**
-     * One combined queue for Department: PE -- originally two separate
-     * pages/nav links (PE Validation Queue -> PeValidationController,
-     * PE: RCA Validation -> QdnWorkflowController@peRcaIndex). Both
-     * stages are "something PE needs to act on next", so they're merged
-     * into a single sorted list here; the row's `stage` tells the
-     * table which action/icon/route applies and PeValidationController@show
-     * / QdnWorkflowController@peRcaShow (unchanged) still do the actual
-     * validation/disposition work once a row is opened.
+     * The queue for Department: PE -- QDNs waiting for PE Validation and
+     * Assigning. PE reviews a QDN exactly once (the old post-RCA "PE
+     * Validates RCA" stage was removed); PeValidationController@show does
+     * the validation/disposition work once a row is opened.
      */
     private function assertIsPe(): void
     {
         if (!CurrentEmployee::isPe()) {
-            throw new HttpException(403, 'Only Department: PE can access QDN validation.');
+            throw new HttpException(403, CurrentEmployee::peDeniedMessage());
         }
     }
 
@@ -47,23 +43,8 @@ class PeQueueController extends Controller
                 'action_href' => route('pe.qdn.show', $qdn->id),
             ]);
 
-        $pendingRcaValidation = Qdn::where('status', Qdn::STATUS_FOR_PE_RCA_VALIDATION)
-            ->get(['id', 'qdn_no', 'lot_id', 'customer_name', 'device_name', 'classification', 'created_at'])
-            ->map(fn(Qdn $qdn) => [
-                'id' => $qdn->id,
-                'qdn_no' => $qdn->qdn_no,
-                'lot_id' => $qdn->lot_id,
-                'customer_name' => $qdn->customer_name,
-                'device_name' => $qdn->device_name,
-                'classification' => $qdn->classification,
-                'created_at' => $qdn->created_at,
-                'stage' => 'rca_validation',
-                'stage_label' => 'For PE Validation of RCA',
-                'action_label' => 'Review RCA',
-                'action_href' => route('pe.rca.show', $qdn->id),
-            ]);
 
-        $qdns = $pendingValidation->concat($pendingRcaValidation)
+        $qdns = $pendingValidation
             ->sortBy('created_at')
             ->values();
 

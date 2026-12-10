@@ -1,4 +1,7 @@
+import { SplitLotList } from "@/Components/SplitLotModal";
 import QdnPhotos from "@/Components/QdnPhotos";
+import IssuedToProductionLine from "@/Components/IssuedToProductionLine";
+import QdnDetailsEditable from "@/Components/QdnDetailsEditable";
 
 const CLASSIFICATIONS = ["Minor", "Major", "Critical"];
 
@@ -17,13 +20,8 @@ export function ReadOnly({ label, value }) {
  * Classification checkboxes, Details box). Used by PE Validation, RCA
  * and CAPA so each stage shows the QDN the way it was filed.
  */
-export default function QdnIssuanceFields({
-    qdn,
-    showIssuedDepartment = false,
-}) {
-    const detectedAt = qdn.detected_at
-        ? new Date(qdn.detected_at).toLocaleString()
-        : "";
+export default function QdnIssuanceFields({ qdn, showIssuedDepartment = false }) {
+    const detectedAt = qdn.detected_at ? new Date(qdn.detected_at).toLocaleString() : "";
 
     return (
         <div className="qdn-form qdn-form-readonly">
@@ -39,22 +37,14 @@ export default function QdnIssuanceFields({
             <QdnPhotos qdnId={qdn.id} asField />
 
             <ReadOnly label="Date & Time of Detection" value={detectedAt} />
-            <ReadOnly
-                label="Type of Non-Conformity / Failure Mode"
-                value={qdn.nonconformity_name}
-            />
+            <ReadOnly label="Type of Non-Conformity / Failure Mode" value={qdn.nonconformity_name} />
 
             <div className="qdn-field">
                 <label>Classification</label>
                 <div className="qdn-checkbox-row">
                     {CLASSIFICATIONS.map((c) => (
                         <label key={c} className="qdn-checkbox">
-                            <input
-                                type="checkbox"
-                                checked={qdn.classification === c}
-                                disabled
-                                readOnly
-                            />
+                            <input type="checkbox" checked={qdn.classification === c} disabled readOnly />
                             {c}
                         </label>
                     ))}
@@ -62,20 +52,24 @@ export default function QdnIssuanceFields({
             </div>
 
             <div className="qdn-field qdn-field-wide">
-                <label>Details of Non-Conformity / Failure Mode</label>
-                <div
-                    className="qdn-rte-content qdn-readonly-html"
-                    dangerouslySetInnerHTML={{ __html: qdn.details ?? "" }}
+                <QdnDetailsEditable
+                    qdn={qdn}
+                    heading={<label>Details of Non-Conformity / Failure Mode</label>}
                 />
             </div>
 
             <ReadOnly label="Issued By" value={qdn.issued_by} />
             {showIssuedDepartment && (
                 <ReadOnly
-                    label="Issued Department"
-                    value={qdn.issued_department}
+                    label={(qdn.issued_departments?.length ?? 0) > 1 ? "Issued Departments" : "Issued Department"}
+                    value={
+                        qdn.issued_departments?.length
+                            ? [...new Set(qdn.issued_departments.map((d) => d.department).filter(Boolean))].join(", ")
+                            : qdn.issued_department
+                    }
                 />
             )}
+            <IssuedToProductionLine qdnId={qdn.id} qdn={qdn} asField />
         </div>
     );
 }
@@ -102,55 +96,79 @@ export function isOthersQdn(qdn) {
 /**
  * PE Validation result in the same read-only form layout, with the
  * Disposition shown as the same checkbox row PE ticks on PE Validation.
+ * A QDN can be issued to several departments (qdn.issued_departments), so
+ * Issued To is a table with one row per department when those are loaded,
+ * otherwise the single latest qdn.validation.
  */
 export function QdnValidationFields({ qdn }) {
     const v = qdn.validation ?? {};
     const by = v.validated_by ?? qdn.pe_disposition_by;
     const at = v.validated_at ?? qdn.pe_disposition_at;
     const others = isOthersQdn(qdn);
+    const depts = qdn.issued_departments ?? [];
     return (
         <div className="qdn-form qdn-form-readonly">
             {!others && (
+            <div className="qdn-field qdn-field-wide">
+                <label>Disposition</label>
+                <div className="qdn-checkbox-row qdn-checkbox-row-wrap">
+                    {DISPOSITIONS.map((d) => (
+                        <label key={d.value} className="qdn-checkbox">
+                            <input type="checkbox" checked={qdn.pe_disposition === d.value} disabled readOnly />
+                            {d.label}
+                        </label>
+                    ))}
+                </div>
+            </div>
+            )}
+            {!others && qdn.pe_disposition === "split_lot" && qdn.split_lots?.length > 0 && (
                 <div className="qdn-field qdn-field-wide">
-                    <label>Disposition</label>
-                    <div className="qdn-checkbox-row qdn-checkbox-row-wrap">
-                        {DISPOSITIONS.map((d) => (
-                            <label key={d.value} className="qdn-checkbox">
-                                <input
-                                    type="checkbox"
-                                    checked={qdn.pe_disposition === d.value}
-                                    disabled
-                                    readOnly
-                                />
-                                {d.label}
-                            </label>
-                        ))}
-                    </div>
+                    <label>Split Lot — New Lots</label>
+                    <SplitLotList rows={qdn.split_lots} />
                 </div>
             )}
-            <ReadOnly label="Issued To" value={v.issued_to_name} />
-            <ReadOnly
-                label="Department"
-                value={v.department ?? qdn.issued_department}
-            />
-            <ReadOnly label="Station" value={v.station} />
-            <ReadOnly label="Product Line" value={v.prodline} />
-            <ReadOnly label="Team Responsible" value={v.team} />
-            <ReadOnly
-                label={others ? "Issued By" : "Validated By"}
-                value={by}
-            />
-            <ReadOnly
-                label={others ? "Issued At" : "Validated At"}
-                value={at ? new Date(at).toLocaleString() : ""}
-            />
+            {depts.length > 0 ? (
+                <div className="qdn-field qdn-field-wide">
+                    <label>Issued To</label>
+                    <table className="qdn-table">
+                        <thead>
+                            <tr>
+                                <th>Emp No</th>
+                                <th>Issued To</th>
+                                <th>Department</th>
+                                <th>Station</th>
+                                <th>Product Line</th>
+                                <th>Team Responsible</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {depts.map((d) => (
+                                <tr key={d.id}>
+                                    <td>{d.issued_to_employee_id ?? "—"}</td>
+                                    <td>{d.issued_to_name ?? "—"}</td>
+                                    <td>{d.department ?? "—"}</td>
+                                    <td>{d.station ?? "—"}</td>
+                                    <td>{d.prodline ?? "—"}</td>
+                                    <td>{d.team ?? "—"}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            ) : (
+                <>
+                    <ReadOnly label="Issued To" value={v.issued_to_name} />
+                    <ReadOnly label="Department" value={v.department ?? qdn.issued_department} />
+                    <ReadOnly label="Station" value={v.station} />
+                    <ReadOnly label="Product Line" value={v.prodline} />
+                    <ReadOnly label="Team Responsible" value={v.team} />
+                </>
+            )}
+            <ReadOnly label={others ? "Issued By" : "Validated By"} value={by} />
+            <ReadOnly label={others ? "Issued At" : "Validated At"} value={at ? new Date(at).toLocaleString() : ""} />
             <div className="qdn-field qdn-field-wide">
                 <label>Remarks</label>
-                <textarea
-                    value={v.remarks ?? qdn.pe_disposition_remarks ?? ""}
-                    disabled
-                    readOnly
-                />
+                <textarea value={v.remarks ?? qdn.pe_disposition_remarks ?? ""} disabled readOnly />
             </div>
         </div>
     );

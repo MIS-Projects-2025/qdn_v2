@@ -8,7 +8,7 @@ use Tests\TestCase;
 
 /**
  * Process Engineering > PE Queue badge: counts the same QDNs the PE Queue
- * page lists (pending_pe + for_pe_rca_validation), for PE only.
+ * page lists (pending_pe), for PE only.
  */
 class PeQueueBadgeTest extends TestCase
 {
@@ -18,7 +18,7 @@ class PeQueueBadgeTest extends TestCase
         DashboardTest::makeQdnTables();
         DashboardTest::makeApproverTable([]);
 
-        foreach (['pending_pe', 'pending_pe', 'for_pe_rca_validation', 'for_dept_rca', 'closed'] as $i => $status) {
+        foreach (['pending_pe', 'pending_pe', 'for_dept_rca_capa', 'for_containment', 'closed'] as $i => $status) {
             DB::table('qdns')->insert([
                 'qdn_no' => 'QDN-02' . $i, 'status' => $status, 'issued_department' => 'Production',
                 'classification' => 'Major', 'capa_round' => 1, 'created_at' => now(), 'updated_at' => now(),
@@ -40,8 +40,8 @@ class PeQueueBadgeTest extends TestCase
         $this->as('PE Technician', 'Process Engineering')
             ->get('/pe/queue')
             ->assertInertia(fn (Assert $p) => $p->component('Qdn/PeQueue/Index')
-                ->has('qdns', 3)
-                ->where('qdnCounts.peQueue', 3));
+                ->has('qdns', 2)
+                ->where('qdnCounts.peQueue', 2));
     }
 
     public function test_non_pe_gets_zero(): void

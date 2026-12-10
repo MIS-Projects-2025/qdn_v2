@@ -7,9 +7,9 @@ import BackLink from '@/Components/BackLink';
  * QA Verification -- QA confirms whether the department's CAPA was
  * actually implemented:
  *   Yes -- records "Verification of Effectiveness" and closes the QDN.
- *   No -- returns it to the issuing department for CAPA rework. Logged
+ *   No -- reopens CAPA for every Issued To department. Logged
  *     (QdnCapaReturn, stage=qa) and bumps qdn.capa_round, same history
- *     mechanism as Dept Approval's "Wrong" -- see QdnDetailCard's CAPA
+ *     mechanism as a PE / EE / QA / Production disapproval -- see QdnDetailCard's CAPA
  *     history section.
  *
  * True radio buttons here (per spec: "radio Yes radio No"), unlike the
@@ -17,7 +17,7 @@ import BackLink from '@/Components/BackLink';
  * genuinely binary choice.
  *
  * Posts { capa_implemented, notes } directly via router.post, same
- * stale-closure-avoidance reasoning as PeRca/Show.jsx / Approval/Show.jsx.
+ * stale-closure-avoidance reasoning as the other workflow pages.
  *
  * Props (from QdnWorkflowController@qaShow): qdn
  */
@@ -86,7 +86,10 @@ export default function QaVerificationShow({ qdn }) {
 
                 <p className="qdn-hint">
                     Yes records Verification of Effectiveness and closes this QDN. No returns it to{' '}
-                    {qdn.issued_department ?? 'the issuing department'} for CAPA rework.
+                    {(qdn.issued_departments ?? []).map((d) => d.department).filter(Boolean).join(', ') ||
+                        qdn.issued_department ||
+                        'the Issued To department'}{' '}
+                    for CAPA rework (every Issued To department resubmits CAPA).
                 </p>
 
                 <div className="qdn-field qdn-field-wide">

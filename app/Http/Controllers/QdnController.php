@@ -18,6 +18,9 @@ use App\Models\QdnRcaCause;
 use App\Models\QdnValidation;
 use App\Services\QdnNumberGenerator;
 use App\Support\CurrentEmployee;
+use App\Support\ListQuery;
+use App\Support\QdnListColumns;
+use App\Support\TableExport;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -39,7 +42,7 @@ class QdnController extends Controller
             // Non-TNR machines (machine_non_tnr_list), values "NT-<id>".
             'nonTnrMachines' => MachineNonTnr::options(),
             'locations' => Location::orderBy('location_name')->get(['id', 'location_name'])
-                ->map(fn($l) => [
+                ->map(fn ($l) => [
                     'id' => $l->id,
                     'location_name' => $l->location_name,
                     'requires_photos' => Qdn::requiresPhotos($l->location_name),
@@ -95,7 +98,7 @@ class QdnController extends Controller
      * specific department to infer, so the Create form captures Issued To
      * itself (see Qdn/Create.jsx's EmployeeSearchSelect, gated on
      * customerIsOthers()) and the QDN skips PE Validation entirely,
-     * going straight to STATUS_FOR_DEPT_RCA -- the same end state
+     * going straight to STATUS_FOR_CONTAINMENT -- the same end state
      * PeValidationController@store's valid branch produces, just decided
      * up front instead of waiting for a separate PE step. A matching
      * QdnValidation row (type=validation) is still created, so
@@ -187,7 +190,7 @@ class QdnController extends Controller
             'nonconformity_category' => $nonconformity?->categoryNumber(),
             'classification' => $nonconformity?->classificationLabel(),
             'details' => $data['details'],
-            'status' => $issuedToEmployee ? Qdn::STATUS_FOR_DEPT_RCA : Qdn::STATUS_PENDING_PE,
+            'status' => $issuedToEmployee ? Qdn::STATUS_FOR_CONTAINMENT : Qdn::STATUS_PENDING_PE,
             // Denormalized so the receiving department's queue can filter
             // with a plain WHERE, same as PeValidationController@store --
             // see IssuedQdnController@index and
@@ -233,10 +236,21 @@ class QdnController extends Controller
                 'validated_at' => now(),
                 'remarks' => 'Issued directly at creation -- Customer: Others.',
             ]);
+
+            \App\Models\QdnIssuedDepartment::create([
+                'qdn_id' => $qdn->id,
+                'sort_order' => 0,
+                'issued_to_employee_id' => $issuedToEmployee->EMPLOYID,
+                'issued_to_name' => $issuedToEmployee->EMPLOYNAME,
+                'department' => $issuedToEmployee->DEPARTMENT,
+                'station' => $issuedToEmployee->STATION,
+                'prodline' => $issuedToEmployee->PRODLINE,
+                'team' => $issuedToEmployee->TEAM,
+            ]);
         }
 
         $message = $issuedToEmployee
-            ? "QDN {$qdn->qdn_no} submitted and routed directly to {$issuedToEmployee->DEPARTMENT} for RCA (Customer: Others)."
+            ? "QDN {$qdn->qdn_no} submitted and routed directly to {$issuedToEmployee->DEPARTMENT} for Containment (Customer: Others)."
             : "QDN {$qdn->qdn_no} submitted and routed to Department: PE.";
 
         return redirect()
@@ -260,31 +274,13 @@ class QdnController extends Controller
     private const DASHBOARD_GROUP_BY = ['failure_mode', 'detection_area', 'nonconformity', 'customer'];
 
     /**
-     * QDN Dashboard -- replaced the old "three lists" (Pending / In
-     * Progress / Invalid, scoped to the current employee/department) with
-     * a filterable Pareto analysis: pick which dimension to rank
-     * (Failure Mode / Detection Area / Non-Conformity / Customer), filter
-     * by date range or calendar Work Week plus any combination of
-     * detection area / non-conformity / customer / failure mode (each
-     * multi-select), and get back a ranked count-and-cumulative-% table,
-     * a Pareto chart, and the full list of QDNs behind those numbers.
-     *
-     * Every workflow queue (PE Validation, Dept RCA/CAPA/Approval, QA
-     * Verification, "QDNs for My Department") already has its own
-     * permanent sidebar link (see Navigation.jsx) and its own
-     * department/role scoping enforced server-side in
-     * QdnWorkflowController -- so this page dropping the old personal/
-     * department-scoped lists doesn't strand anyone; those queues are
-     * reached from the sidebar, not from here. This view intentionally
-     * covers the FULL QDN history, same as records() below, since a
-     * Pareto is a company/QA-wide analysis, not a personal inbox.
+     * The QDN Dashboard's filter set (Work Week or date range, detection
+     * area, non-conformity, customer, failure mode), shared by dashboard()
+     * and breakdownList() so the "View list" modal always lists exactly the
+     * QDNs behind the Breakdown row it was opened from.
      */
-    public function dashboard(Request $request): Response
+    private function dashboardFilteredQuery(Request $request)
     {
-        $groupBy = in_array($request->query('group_by'), self::DASHBOARD_GROUP_BY, true)
-            ? $request->query('group_by')
-            : 'failure_mode';
-
         $query = Qdn::query();
 
         // Work Week -- identical handling to records() below, backed by
@@ -350,6 +346,37 @@ class QdnController extends Controller
             $query->whereHas('rcaCauses', fn($q) => $q->whereIn('defect_source_name', $failureModes));
         }
 
+        return $query;
+    }
+
+    /**
+     * QDN Dashboard -- replaced the old "three lists" (Pending / In
+     * Progress / Invalid, scoped to the current employee/department) with
+     * a filterable Pareto analysis: pick which dimension to rank
+     * (Failure Mode / Detection Area / Non-Conformity / Customer), filter
+     * by date range or calendar Work Week plus any combination of
+     * detection area / non-conformity / customer / failure mode (each
+     * multi-select), and get back a ranked count-and-cumulative-% table,
+     * a Pareto chart, and the full list of QDNs behind those numbers.
+     *
+     * Every workflow queue (PE Validation, Dept RCA/CAPA/Approval, QA
+     * Verification, "QDNs for My Department") already has its own
+     * permanent sidebar link (see Navigation.jsx) and its own
+     * department/role scoping enforced server-side in
+     * QdnWorkflowController -- so this page dropping the old personal/
+     * department-scoped lists doesn't strand anyone; those queues are
+     * reached from the sidebar, not from here. This view intentionally
+     * covers the FULL QDN history, same as records() below, since a
+     * Pareto is a company/QA-wide analysis, not a personal inbox.
+     */
+    public function dashboard(Request $request): Response
+    {
+        $groupBy = in_array($request->query('group_by'), self::DASHBOARD_GROUP_BY, true)
+            ? $request->query('group_by')
+            : 'failure_mode';
+
+        $query = $this->dashboardFilteredQuery($request);
+
         // "QDNs Matching Filters" is split into three tabs: Open (still
         // moving through the workflow), Closed (STATUS_CLOSED, i.e. QA
         // verified) and Invalid (PE rejected it, or PE's post-RCA
@@ -379,7 +406,11 @@ class QdnController extends Controller
             'status',
             'issued_department',
             'created_at',
+            // Machine No / Package Type / Department / Prod Line columns and
+            // the Update action (App\Support\QdnListColumns / QdnNextStep).
+            ...QdnListColumns::COLUMNS,
         ];
+        $columns = array_values(array_unique($columns));
         $mapRow = fn(Qdn $qdn) => [
             'id' => $qdn->id,
             'qdn_no' => $qdn->qdn_no,
@@ -393,18 +424,18 @@ class QdnController extends Controller
             'status_label' => $qdn->statusLabel(),
             'issued_department' => $qdn->issued_department,
             'created_at' => $qdn->created_at,
-        ];
-        $tabStatuses = [
-            'open' => self::RECORDS_STATUS_GROUPS['pending'],
-            'closed' => self::RECORDS_STATUS_GROUPS['valid'],
-            'invalid' => $invalidStatuses,
-        ];
+        ] + QdnListColumns::row($qdn);
+        $tabStatuses = $this->dashboardTabStatuses();
         $qdnTabs = [];
         $qdnTabCounts = [];
         foreach ($tabStatuses as $tab => $statuses) {
-            $tabQuery = (clone $allFiltered)->whereIn('status', $statuses);
+            $tabQuery = clone $allFiltered;
+            if ($statuses !== null) {
+                $tabQuery->whereIn('status', $statuses);
+            }
             $qdnTabCounts[$tab] = (clone $tabQuery)->count();
             $qdnTabs[$tab] = $tabQuery
+                ->with(QdnListColumns::relations())
                 ->orderByDesc('created_at')
                 ->limit(500)
                 ->get($columns)
@@ -424,6 +455,19 @@ class QdnController extends Controller
                 ->groupBy('defect_source_name')
                 ->orderByDesc('count')
                 ->get();
+
+            // Customer column on the Failure Mode Breakdown: which
+            // customers each failure mode hit. Counted the same way as the
+            // row's Count (RCA cause occurrences), so the numbers add up.
+            $customerSplit = QdnRcaCause::query()
+                ->join('qdns', 'qdns.id', '=', 'qdn_rca_causes.qdn_id')
+                ->whereIn('qdn_rca_causes.qdn_id', $qdnIds)
+                ->whereNotNull('qdn_rca_causes.defect_source_name')
+                ->where('qdn_rca_causes.defect_source_name', '!=', '')
+                ->select('qdn_rca_causes.defect_source_name as label', 'qdns.customer_name as customer')
+                ->selectRaw('COUNT(*) as count')
+                ->groupBy('qdn_rca_causes.defect_source_name', 'qdns.customer_name')
+                ->get();
         } else {
             $column = match ($groupBy) {
                 'detection_area' => 'detection_area',
@@ -438,7 +482,37 @@ class QdnController extends Controller
                 ->groupBy($column)
                 ->orderByDesc('count')
                 ->get();
+
+            // Grouped by Customer already, so the Customer column would
+            // just repeat the label -- skipped there.
+            $customerSplit = $groupBy === 'customer'
+                ? collect()
+                : (clone $baseQuery)
+                    ->whereNotNull($column)
+                    ->where($column, '!=', '')
+                    ->select("{$column} as label", 'customer_name as customer')
+                    ->selectRaw('COUNT(*) as count')
+                    ->groupBy($column, 'customer_name')
+                    ->get();
         }
+
+        // [{label, count, customers: [{name, count}]}], customers biggest first.
+        $customersByLabel = $customerSplit
+            ->groupBy(fn($r) => (string) $r->label)
+            ->map(fn($rows) => $rows
+                ->map(fn($r) => [
+                    'name' => trim((string) $r->customer) !== '' ? $r->customer : 'No customer',
+                    'count' => (int) $r->count,
+                ])
+                ->sortBy([['count', 'desc'], ['name', 'asc']])
+                ->values());
+        $paretoData = $paretoData
+            ->map(fn($r) => [
+                'label' => $r->label,
+                'count' => (int) $r->count,
+                'customers' => $customersByLabel->get((string) $r->label, collect())->all(),
+            ])
+            ->values();
 
         return Inertia::render('Qdn/Dashboard', [
             'groupBy' => $groupBy,
@@ -488,6 +562,236 @@ class QdnController extends Controller
                     ]),
             ],
         ]);
+    }
+
+    /**
+     * JSON for the Dashboard Breakdown's "View list" modal: the QDNs behind
+     * one Breakdown row (group_by + label), under the same filters as the
+     * Dashboard and, like the Pareto, leaving out Invalid QDNs. Capped at
+     * 1,000 rows; `total` is the full count so the modal can say so.
+     */
+    public function breakdownList(Request $request): JsonResponse
+    {
+        $groupBy = in_array($request->query('group_by'), self::DASHBOARD_GROUP_BY, true)
+            ? $request->query('group_by')
+            : 'failure_mode';
+        $label = (string) $request->query('label', '');
+
+        $query = $this->dashboardFilteredQuery($request)
+            ->whereNotIn('status', self::RECORDS_STATUS_GROUPS['invalid']);
+
+        if ($groupBy === 'failure_mode') {
+            $query->whereHas('rcaCauses', fn($q) => $q->where('defect_source_name', $label));
+        } else {
+            $column = match ($groupBy) {
+                'detection_area' => 'detection_area',
+                'nonconformity' => 'nonconformity_name',
+                'customer' => 'customer_name',
+            };
+            $query->where($column, $label);
+        }
+
+        $total = (clone $query)->count();
+        $rows = $query
+            ->orderByDesc('created_at')
+            ->limit(1000)
+            ->get(['id', 'qdn_no', 'lot_id', 'lot_qty', 'package_name', 'nonconformity_name', 'customer_name', 'created_at'])
+            ->map(fn(Qdn $qdn) => [
+                'id' => $qdn->id,
+                'qdn_no' => $qdn->qdn_no,
+                'lot_id' => $qdn->lot_id,
+                'lot_qty' => $qdn->lot_qty,
+                'package_name' => $qdn->package_name,
+                'nonconformity_name' => $qdn->nonconformity_name,
+                'customer_name' => $qdn->customer_name,
+            ])
+            ->values();
+
+        return response()->json([
+            'group_by' => $groupBy,
+            'label' => $label,
+            'total' => $total,
+            'rows' => $rows,
+        ]);
+    }
+
+    /**
+     * "QDNs Matching Filters" tabs => statuses (null = every status). Open is
+     * QDN Records' Pending group minus For QA Verification, which has its own
+     * tab. Shared by dashboard() and dashboardExport().
+     */
+    private function dashboardTabStatuses(): array
+    {
+        return [
+            'open' => array_values(array_diff(self::RECORDS_STATUS_GROUPS['pending'], [Qdn::STATUS_FOR_QA_VERIFICATION])),
+            'qa_verification' => [Qdn::STATUS_FOR_QA_VERIFICATION],
+            'closed' => self::RECORDS_STATUS_GROUPS['valid'],
+            'invalid' => self::RECORDS_STATUS_GROUPS['invalid'],
+            'overall' => null,
+        ];
+    }
+
+    // "QDNs Matching Filters" export: which table column each sort key maps
+    // to. Same keys as Dashboard.jsx's DASHBOARD_TABLE_COLUMNS; status_label
+    // sorts on the raw status (close enough, and SQL can't sort by label).
+    private const DASHBOARD_EXPORT_SORTABLE = [
+        'qdn_no' => 'qdn_no',
+        'lot_id' => 'lot_id',
+        'customer_name' => 'customer_name',
+        'device_name' => 'device_name',
+        'detection_area' => 'detection_area',
+        'nonconformity_name' => 'nonconformity_name',
+        'classification' => 'classification',
+        'status_label' => 'status',
+        'issued_department' => 'issued_department',
+        'machine_num' => 'machine_num',
+        'package_name' => 'package_name',
+        // Department column = every Issued To department; sorts on the first.
+        'department' => 'issued_department',
+        'created_at' => 'created_at',
+    ];
+
+    /**
+     * Excel download (?format=csv for CSV) of the Dashboard's "QDNs Matching
+     * Filters" table: every QDN on the chosen tab (open / qa_verification / closed / invalid / overall)
+     * under the same filters as dashboard(), with the table's search box (q)
+     * and sort applied. Not capped at 500 like the on-screen table.
+     */
+    public function dashboardExport(Request $request)
+    {
+        $tabStatuses = $this->dashboardTabStatuses();
+        $tab = array_key_exists((string) $request->query('tab'), $tabStatuses) ? $request->query('tab') : 'open';
+        $sort = self::DASHBOARD_EXPORT_SORTABLE[(string) $request->query('sort')] ?? 'created_at';
+        $direction = $request->query('direction') === 'asc' ? 'asc' : 'desc';
+        $format = $request->query('format') === 'csv' ? 'csv' : 'xlsx';
+
+        $query = $this->dashboardFilteredQuery($request);
+        if ($tabStatuses[$tab] !== null) {
+            $query->whereIn('status', $tabStatuses[$tab]);
+        }
+
+        // Same fields the on-screen search box looks at. Status is searched
+        // by its label (what the user sees), so match labels to raw values.
+        $term = trim((string) $request->query('q', ''));
+        if ($term !== '') {
+            $statusMatches = collect(Qdn::STATUS_LABELS)
+                ->filter(fn ($label) => stripos($label, $term) !== false)
+                ->keys()
+                ->all();
+            $query->where(function ($w) use ($term, $statusMatches) {
+                foreach (['qdn_no', 'lot_id', 'customer_name', 'device_name', 'detection_area',
+                          'nonconformity_name', 'issued_department', 'machine_num', 'package_name'] as $col) {
+                    $w->orWhere($col, 'like', "%{$term}%");
+                }
+                // Department / Prod Line columns: any Issued To department.
+                $w->orWhereHas('issuedDepartments', fn ($d) => $d
+                    ->where('department', 'like', "%{$term}%")
+                    ->orWhere('prodline', 'like', "%{$term}%"));
+                if ($statusMatches) {
+                    $w->orWhereIn('status', $statusMatches);
+                }
+            });
+        }
+
+        $rows = $query
+            ->with(['validation', 'issuedDepartments'])
+            ->orderBy($sort, $direction)
+            ->orderBy('id', $direction)
+            ->select([
+                'id', 'qdn_no', 'lot_id', 'customer_name', 'device_name', 'detection_area',
+                'nonconformity_name', 'classification', 'status', 'issued_department', 'created_at',
+                // Details of Issuance
+                'lot_qty', 'package_name', 'machine_num', 'detected_at', 'details', 'issued_by',
+                'issuing_department',
+                // PE Validation
+                'pe_disposition', 'pe_disposition_by', 'pe_disposition_at', 'pe_disposition_remarks',
+            ])
+            ->lazy(200)
+            ->map(fn (Qdn $q) => self::dashboardExportRow($q));
+
+        return TableExport::download($format, 'qdn-dashboard-' . $tab, self::DASHBOARD_EXPORT_HEADINGS, $rows);
+    }
+
+    // Dashboard export columns: the table's own columns, then the QDN's
+    // Details of Issuance, then its PE Validation. Same order as
+    // dashboardExportRow(). A QDN issued to several departments lists them
+    // in PE's order, separated by "; " (Issued To, Emp No, Station, Team).
+    private const DASHBOARD_EXPORT_HEADINGS = [
+        // "QDNs Matching Filters" table
+        'QDN No', 'Lot ID', 'Customer', 'Device', 'Detection Area', 'Non-Conformity',
+        'Classification', 'Status', 'Issued Department', 'Submitted',
+        // Details of Issuance
+        'Lot Qty', 'Package Type', 'Machine No', 'Date & Time of Detection',
+        'Details of Non-Conformity / Failure Mode', 'Issued By', 'Issuing Department',
+        'Issued To', 'Prod Line',
+        // PE Validation
+        'PE Disposition', 'Split Lot - New Lots', 'Issued To Emp No', 'Station', 'Team Responsible',
+        'Validated By', 'Validated At', 'PE Validation Remarks',
+    ];
+
+    private static function dashboardExportRow(Qdn $q): array
+    {
+        $v = $q->validation;
+        // Issued To rows: every Issued To department, else the latest validation.
+        $issued = $q->issuedDepartments->isNotEmpty()
+            ? $q->issuedDepartments
+            : collect($v ? [$v] : []);
+        $join = fn (string $field) => $issued
+            ->map(fn ($r) => trim((string) $r->{$field}))
+            ->filter()
+            ->implode('; ') ?: null;
+
+        $others = strcasecmp(trim((string) $q->customer_name), 'others') === 0;
+        $validatedAt = $v?->validated_at ?? $q->pe_disposition_at;
+
+        return [
+            $q->qdn_no,
+            $q->lot_id,
+            $q->customer_name,
+            $q->device_name,
+            $q->detection_area,
+            $q->nonconformity_name,
+            $q->classification,
+            $q->statusLabel(),
+            QdnListColumns::departments($q),
+            $q->created_at?->format('Y-m-d H:i'),
+            // Details of Issuance
+            $q->lot_qty,
+            $q->package_name,
+            $q->machine_num,
+            $q->detected_at?->format('Y-m-d H:i'),
+            self::plainText($q->details),
+            $q->issued_by,
+            $q->issuing_department,
+            $join('issued_to_name'),
+            QdnListColumns::prodlines($q),
+            // PE Validation (Customer: Others skips it: no disposition)
+            $others ? null : $q->peDispositionLabel(),
+            $q->pe_disposition === Qdn::DISPOSITION_SPLIT_LOT
+                ? $q->splitLots->map(fn ($l) => trim("{$l->lot_id} ({$l->quantity})"))->implode('; ') ?: null
+                : null,
+            $join('issued_to_employee_id'),
+            $join('station'),
+            $join('team'),
+            $v?->validated_by ?? $q->pe_disposition_by,
+            $validatedAt?->format('Y-m-d H:i'),
+            self::plainText($v?->remarks ?? $q->pe_disposition_remarks),
+        ];
+    }
+
+    /** Rich-text (HTML) field as one line of plain text for the export. */
+    private static function plainText(?string $html): ?string
+    {
+        if ($html === null || trim($html) === '') {
+            return null;
+        }
+        $text = preg_replace('/<(br|\/p|\/div|\/li)\b[^>]*>/i', ' ', $html);
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = trim(preg_replace('/\s+/u', ' ', $text));
+        // Control characters break the .xlsx XML; Excel cells stop at 32,767 characters.
+        $text = mb_substr(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', $text), 0, 32000);
+
+        return $text !== '' ? $text : null;
     }
 
     // Which of the TELFORD QDN Response Analysis Requirements' 12 elements
@@ -679,19 +983,20 @@ class QdnController extends Controller
      * booleans only for THIS PAGE's ~25 rows -- not the whole filtered
      * set -- so this stays cheap no matter how large qdns grows.
      */
+    // Compliance Detail list: sortable columns (ListQuery::sort whitelist),
+    // search columns, and filters. Same status buckets as QDN Records.
+    private const COMPLIANCE_SORTABLE = ['qdn_no', 'lot_id', 'customer_name', 'classification', 'status', 'created_at'];
+    private const LIST_SEARCH_COLUMNS = ['qdn_no', 'lot_id', 'customer_name', 'device_name'];
+
     public function complianceIndex(Request $request): Response
     {
-        $term = trim((string) $request->query('q', ''));
-
         $query = Qdn::query();
-        if ($term !== '') {
-            $query->where(fn($w) => $w->where('qdn_no', 'like', "%{$term}%")
-                ->orWhere('lot_id', 'like', "%{$term}%"));
-        }
+        ListQuery::search($query, $request, self::LIST_SEARCH_COLUMNS);
+        ListQuery::dateRange($query, $request, 'created_at');
+        $this->applyListFilters($query, $request);
+        $sortState = ListQuery::sort($query, $request, self::COMPLIANCE_SORTABLE, 'created_at');
 
-        $qdns = $query->orderByDesc('created_at')
-            ->paginate(25)
-            ->withQueryString();
+        $qdns = $query->paginate(25)->withQueryString();
 
         // Real field values behind each element, per the user-supplied
         // QDN_Compliance_Record.xlsx column mapping -- fetched only for
@@ -788,6 +1093,9 @@ class QdnController extends Controller
                 'id' => $qdn->id,
                 'qdn_no' => $qdn->qdn_no,
                 'lot_id' => $qdn->lot_id,
+                'customer_name' => $qdn->customer_name,
+                'classification' => $qdn->classification,
+                'created_at' => $qdn->created_at,
                 'status_label' => $qdn->statusLabel(),
                 'elements' => $elements,
                 'details' => $details,
@@ -798,8 +1106,46 @@ class QdnController extends Controller
         return Inertia::render('Qdn/Compliance/Index', [
             'qdns' => $qdns,
             'elementLabels' => self::COMPLIANCE_ELEMENTS,
-            'filters' => $request->only(['q']),
+            'filters' => ListQuery::filters($request, ['q', 'date_from', 'date_to', 'status_group', 'classification', 'customer_name'], $sortState),
+            'filterOptions' => $this->listFilterOptions(),
         ]);
+    }
+
+    /**
+     * ?status_group (pending / valid / invalid, same buckets as QDN Records),
+     * ?classification and ?customer_name, shared by the Compliance Detail and
+     * Effectiveness Verification lists. Unknown values are ignored.
+     */
+    private function applyListFilters($query, Request $request, string $table = ''): void
+    {
+        $col = fn (string $c) => $table !== '' ? "{$table}.{$c}" : $c;
+
+        $group = (string) $request->query('status_group', '');
+        if (isset(self::RECORDS_STATUS_GROUPS[$group])) {
+            $query->whereIn($col('status'), self::RECORDS_STATUS_GROUPS[$group]);
+        }
+        if ($request->filled('classification')) {
+            $query->where($col('classification'), (string) $request->query('classification'));
+        }
+        if ($request->filled('customer_name')) {
+            $query->where($col('customer_name'), (string) $request->query('customer_name'));
+        }
+    }
+
+    /** Options for the filters above (distinct values actually in use). */
+    private function listFilterOptions(): array
+    {
+        return [
+            'statusGroups' => [
+                ['value' => 'pending', 'label' => 'Pending'],
+                ['value' => 'valid', 'label' => 'Valid (closed)'],
+                ['value' => 'invalid', 'label' => 'Invalid'],
+            ],
+            'classifications' => Qdn::query()->whereNotNull('classification')->where('classification', '!=', '')
+                ->distinct()->orderBy('classification')->pluck('classification')->values(),
+            'customers' => Qdn::query()->whereNotNull('customer_name')->where('customer_name', '!=', '')
+                ->distinct()->orderBy('customer_name')->pluck('customer_name')->values(),
+        ];
     }
 
     /**
@@ -812,9 +1158,15 @@ class QdnController extends Controller
      * this stays a single indexed, paginated query rather than pulling
      * everything into PHP to merge and sort.
      */
+    // Corrective Action Tracker: sortable columns of the UNION (aliases),
+    // and the Action Type filter values.
+    private const CAT_SORTABLE = ['qdn_no', 'lot_id', 'action_type', 'responsible_owner', 'target_date', 'status', 'verification_date', 'qa_qms_result', 'created_at'];
+    private const CAT_ACTION_TYPES = ['Containment', 'Correction', 'Corrective Action'];
+
     public function correctiveActionTracker(Request $request): Response
     {
         $term = trim((string) $request->query('q', ''));
+        $like = '%' . addcslashes($term, '%_\\') . '%';
 
         $containment = DB::table('qdn_capa_containment_lots as l')
             ->join('qdns as q', 'q.id', '=', 'l.qdn_id')
@@ -877,26 +1229,57 @@ class QdnController extends Controller
             ]);
 
         if ($term !== '') {
-            // QDN No or Lot ID (the QDN's lot; containment rows also match
-            // on their own lot_id so a lot inserted during containment is findable).
-            $containment->where(fn($w) => $w->where('q.qdn_no', 'like', "%{$term}%")
-                ->orWhere('q.lot_id', 'like', "%{$term}%")
-                ->orWhere('l.lot_id', 'like', "%{$term}%"));
-            $corrections->where(fn($w) => $w->where('q.qdn_no', 'like', "%{$term}%")
-                ->orWhere('q.lot_id', 'like', "%{$term}%"));
-            $corrective->where(fn($w) => $w->where('q.qdn_no', 'like', "%{$term}%")
-                ->orWhere('q.lot_id', 'like', "%{$term}%"));
+            // QDN No, Lot ID, customer, device, or the row's owner (containment
+            // rows also match on their own lot_id so a lot inserted during
+            // containment is findable).
+            $containment->where(fn($w) => $w->where('q.qdn_no', 'like', $like)
+                ->orWhere('q.lot_id', 'like', $like)
+                ->orWhere('q.customer_name', 'like', $like)
+                ->orWhere('q.device_name', 'like', $like)
+                ->orWhere('l.lot_id', 'like', $like)
+                ->orWhere('l.inspected_by_name', 'like', $like));
+            $corrections->where(fn($w) => $w->where('q.qdn_no', 'like', $like)
+                ->orWhere('q.lot_id', 'like', $like)
+                ->orWhere('q.customer_name', 'like', $like)
+                ->orWhere('q.device_name', 'like', $like)
+                ->orWhere('c.supervisor_employee_name', 'like', $like)
+                ->orWhere('c.operator_employee_name', 'like', $like));
+            $corrective->where(fn($w) => $w->where('q.qdn_no', 'like', $like)
+                ->orWhere('q.lot_id', 'like', $like)
+                ->orWhere('q.customer_name', 'like', $like)
+                ->orWhere('q.device_name', 'like', $like)
+                ->orWhere('q.capa_corrective_responsible_name', 'like', $like));
         }
 
-        $actions = $containment->unionAll($corrections)
-            ->unionAll($corrective)
-            ->orderByDesc('created_at')
-            ->paginate(25)
-            ->withQueryString();
+        // QDN submitted date range, on every part of the union.
+        foreach ([$containment, $corrections, $corrective] as $part) {
+            ListQuery::dateRange($part, $request, 'q.created_at');
+        }
+
+        // Action Type filter: only the matching part of the union.
+        $type = (string) $request->query('action_type', '');
+        $parts = match ($type) {
+            'Containment' => [$containment],
+            'Correction' => [$corrections],
+            'Corrective Action' => [$corrective],
+            default => [$containment, $corrections, $corrective],
+        };
+        $union = array_shift($parts);
+        foreach ($parts as $part) {
+            $union->unionAll($part);
+        }
+
+        // Sort the whole union by one of its column aliases (whitelisted),
+        // wrapped as a subquery so the aliases work whichever parts are in it.
+        $actions = DB::query()->fromSub($union, 'actions');
+        $sortState = ListQuery::sort($actions, $request, self::CAT_SORTABLE, 'created_at');
+
+        $actions = $actions->paginate(25)->withQueryString();
 
         return Inertia::render('Qdn/CorrectiveActionTracker/Index', [
             'actions' => $actions,
-            'filters' => $request->only(['q']),
+            'filters' => ListQuery::filters($request, ['q', 'date_from', 'date_to', 'action_type'], $sortState),
+            'filterOptions' => ['actionTypes' => self::CAT_ACTION_TYPES],
         ]);
     }
 
@@ -907,9 +1290,19 @@ class QdnController extends Controller
      * Monitoring Period have no backing fields in this schema -- left
      * null here rather than invented, same as the Excel report's caveat.
      */
+    // Effectiveness Verification: page column key => qdns column.
+    private const EV_SORTABLE = [
+        'qdn_no' => 'qdn_no',
+        'lot_id' => 'lot_id',
+        'problem_kpi' => 'nonconformity_name',
+        'result_met' => 'qa_capa_implemented',
+        'verified_by' => 'qa_verified_by',
+        'verification_date' => 'qa_verified_at',
+        'status' => 'status',
+    ];
+
     public function effectivenessVerification(Request $request): Response
     {
-        $term = trim((string) $request->query('q', ''));
         $resultMet = $request->query('result_met');
 
         $query = Qdn::query()->where(function ($q) {
@@ -917,17 +1310,19 @@ class QdnController extends Controller
                 ->orWhereNotNull('qa_capa_implemented');
         });
 
-        if ($term !== '') {
-            $query->where(fn($w) => $w->where('qdn_no', 'like', "%{$term}%")
-                ->orWhere('lot_id', 'like', "%{$term}%"));
-        }
+        ListQuery::search($query, $request, [...self::LIST_SEARCH_COLUMNS, 'nonconformity_name', 'qa_verified_by']);
+        ListQuery::dateRange($query, $request, 'qa_verified_at');
+        $this->applyListFilters($query, $request);
 
         if (in_array($resultMet, ['yes', 'no'], true)) {
             $query->where('qa_capa_implemented', $resultMet);
+        } elseif ($resultMet === 'pending') {
+            $query->whereNull('qa_capa_implemented');
         }
 
-        $rows = $query->orderByDesc('qa_verified_at')
-            ->paginate(25)
+        $sortState = ListQuery::sort($query, $request, self::EV_SORTABLE, 'verification_date');
+
+        $rows = $query->paginate(25)
             ->withQueryString()
             ->through(fn(Qdn $qdn) => [
                 'id' => $qdn->id,
@@ -945,7 +1340,8 @@ class QdnController extends Controller
 
         return Inertia::render('Qdn/EffectivenessVerification/Index', [
             'rows' => $rows,
-            'filters' => $request->only(['q', 'result_met']),
+            'filters' => ListQuery::filters($request, ['q', 'result_met', 'date_from', 'date_to', 'status_group', 'classification', 'customer_name'], $sortState),
+            'filterOptions' => $this->listFilterOptions(),
         ]);
     }
 
@@ -984,16 +1380,9 @@ class QdnController extends Controller
     //   - Invalid: PE rejected it outright, or PE's post-RCA disposition
     //     was Invalid -- closed, but never successfully completed.
     private const RECORDS_STATUS_GROUPS = [
-        'pending' => [
-            Qdn::STATUS_PENDING_PE,
-            Qdn::STATUS_ISSUED,
-            Qdn::STATUS_FOR_DEPT_RCA,
-            Qdn::STATUS_FOR_PE_RCA_VALIDATION,
-            Qdn::STATUS_FOR_DEPT_CAPA,
-            Qdn::STATUS_FOR_DEPT_APPROVAL,
-            Qdn::STATUS_FOR_CROSS_APPROVAL,
-            Qdn::STATUS_FOR_QA_VERIFICATION,
-        ],
+        // Qdn::OPEN_STATUSES: pending_pe, issued, for_containment,
+        // for_dept_rca, for_dept_capa, for_cross_approval, for_qa_verification.
+        'pending' => Qdn::OPEN_STATUSES,
         'valid' => [Qdn::STATUS_CLOSED],
         'invalid' => [Qdn::STATUS_INVALID, Qdn::STATUS_INVALID_DISPOSITION],
     ];
@@ -1160,12 +1549,9 @@ class QdnController extends Controller
     public function recordShow(Qdn $qdn): Response
     {
         $qdn->load([
-            'validation',
-            'rcaCauses',
-            'capaContainmentLots',
-            'capaCorrections',
-            'capaReturns',
-            'crossApprovals',
+            'validation', 'issuedDepartments.rcaCauses', 'issuedDepartments.capaCorrections',
+            'rcaCauses', 'capaContainmentLots', 'capaCorrections',
+            'capaReturns', 'crossApprovals',
         ]);
 
         return Inertia::render('Qdn/Records/Show', [

@@ -31,6 +31,22 @@ class DashboardTest extends TestCase
             }
             $t->timestamp('capa_approved_at')->nullable();
             $t->unsignedInteger('capa_round')->default(1);
+            // Containment / RCA / CAPA / QA columns the workflow writes.
+            foreach (['containment_answer', 'containment_submitted_by', 'rca_submitted_by', 'capa_submitted_by',
+                'capa_corrective_responsible_employee_id', 'capa_corrective_responsible_name', 'capa_corrective_status',
+                'qa_capa_implemented', 'qa_verified_by', 'pe_disposition', 'issuing_department'] as $c) {
+                $t->string($c)->nullable();
+            }
+            foreach (['containment_remarks', 'capa_corrective_what', 'qa_verification_remarks', 'details'] as $c) {
+                $t->text($c)->nullable();
+            }
+            foreach (['containment_submitted_at', 'rca_submitted_at', 'capa_submitted_at', 'qa_verified_at'] as $c) {
+                $t->timestamp($c)->nullable();
+            }
+            $t->date('capa_corrective_when')->nullable();
+            $t->boolean('capa_containment_checked')->default(false);
+            $t->boolean('capa_correction_checked')->default(false);
+            $t->unsignedInteger('lot_qty')->nullable();
             $t->timestamps();
         });
         Schema::create('qdn_validations', function (Blueprint $t) {
@@ -41,15 +57,52 @@ class DashboardTest extends TestCase
             $t->string('issued_to_employee_id')->nullable();
             $t->timestamps();
         });
+        // One row per Issued To department (a QDN can have several).
+        Schema::create('qdn_issued_departments', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('qdn_id');
+            $t->unsignedSmallInteger('sort_order')->default(0);
+            foreach (['issued_to_employee_id', 'issued_to_name', 'department', 'station', 'prodline', 'team',
+                'rca_submitted_by', 'capa_corrective_responsible_employee_id', 'capa_corrective_responsible_name',
+                'capa_corrective_status', 'capa_submitted_by'] as $c) {
+                $t->string($c)->nullable();
+            }
+            $t->timestamp('rca_submitted_at')->nullable();
+            $t->boolean('capa_correction_checked')->default(false);
+            $t->text('capa_corrective_what')->nullable();
+            $t->date('capa_corrective_when')->nullable();
+            $t->timestamp('capa_submitted_at')->nullable();
+            $t->timestamps();
+        });
+        // Split Lot new lots (Qdn eager-loads splitLots).
+        Schema::create('qdn_split_lots', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('qdn_id');
+            $t->string('lot_id');
+            $t->unsignedInteger('quantity');
+            $t->unsignedInteger('sort_order')->default(0);
+            $t->string('created_by')->nullable();
+            $t->timestamps();
+        });
+    }
+
+    /** One qdn_issued_departments row, as PE Validation creates it. */
+    public static function addIssuedDepartment(int $qdnId, string $department, ?string $employeeId, int $sort = 0, array $extra = []): int
+    {
+        return DB::table('qdn_issued_departments')->insertGetId(array_merge([
+            'qdn_id' => $qdnId, 'sort_order' => $sort, 'department' => $department,
+            'issued_to_employee_id' => $employeeId, 'issued_to_name' => $employeeId ? "Emp {$employeeId}" : null,
+            'created_at' => now(), 'updated_at' => now(),
+        ], $extra));
     }
 
     public static function seedQdns(): void
     {
         $rows = [
             // qdn_no, area, nc, class, status, dept, issued_to, months ago
-            ['QDN-0001', 'Wire Bond', 'Lifted Ball', 'Major', 'for_dept_rca', 'Production', '1705', 0],
+            ['QDN-0001', 'Wire Bond', 'Lifted Ball', 'Major', 'for_dept_rca_capa', 'Production', '1705', 0],
             ['QDN-0002', 'Die Attach', 'Epoxy Void', 'Minor', 'closed', 'Production', '1705', 1],
-            ['QDN-0003', 'Mold', 'Lifted Ball', 'Critical', 'for_dept_capa', 'Production', '1705', 3],
+            ['QDN-0003', 'Mold', 'Lifted Ball', 'Critical', 'for_dept_rca_capa', 'Production', '1705', 3],
             ['QDN-0004', 'FVI', 'Scratch', 'Minor', 'issued', 'Production', '2001', 0],
             ['QDN-0005', 'FVI', 'Scratch', 'Minor', 'issued', 'Engineering', '3001', 0],
             ['QDN-0006', 'FVI', 'Scratch', 'Minor', 'pending_pe', 'Production', null, 0],
@@ -63,6 +116,7 @@ class DashboardTest extends TestCase
             ]);
             if ($to) {
                 DB::table('qdn_validations')->insert(['qdn_id' => $id, 'issued_to_employee_id' => $to, 'created_at' => $at, 'updated_at' => $at]);
+                self::addIssuedDepartment($id, $dept, $to);
             }
         }
     }
@@ -172,25 +226,13 @@ class DashboardTest extends TestCase
                 ->where('departmentQdns.data.0.qdn_no', 'QDN-0004'));
     }
 
-    public function test_dept_approval_queue_and_decision_follow_employee_approver(): void
+    public function test_dept_approval_step_is_gone(): void
     {
-        DB::table('qdns')->where('qdn_no', 'QDN-0004')->update(['status' => 'for_dept_approval']);
-        DB::table('qdns')->where('qdn_no', 'QDN-0001')->update(['status' => 'for_dept_approval']);
-        $mine = DB::table('qdns')->where('qdn_no', 'QDN-0004')->value('id');
-        $notMine = DB::table('qdns')->where('qdn_no', 'QDN-0001')->value('id');
-
-        // Queue: only QDN-0004 (issued to 2001, whom 1705 approves).
+        // Dept Approval was removed: its pages fall through to the 404 page
+        // and nothing routes a QDN to for_dept_approval any more.
         $this->as('Operator')->get('/qdn/approval')
-            ->assertOk()
-            ->assertInertia(fn (Assert $p) => $p->component('Qdn/Approval/Index')
-                ->has('qdns', 1)
-                ->where('qdns.0.qdn_no', 'QDN-0004'));
-
-        // 1705 can't approve their own QDN (approver is 9999).
-        $this->as('Operator')->post("/qdn/approval/{$notMine}", ['decision' => 'correct'])->assertForbidden();
-
-        // Approver of 2001's QDN may decide; it moves on to PE / EE / QA / Production approval.
-        $this->as('Operator')->post("/qdn/approval/{$mine}", ['decision' => 'correct'])->assertRedirect();
-        $this->assertSame('for_cross_approval', DB::table('qdns')->where('id', $mine)->value('status'));
+            ->assertInertia(fn (Assert $p) => $p->component('404'));
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('qdn.approval.index'));
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('qdn.approval.store'));
     }
 }

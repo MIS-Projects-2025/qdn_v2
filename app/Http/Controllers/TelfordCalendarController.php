@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\TelfordCalendar;
 use App\Support\CurrentEmployee;
+use App\Support\ListQuery;
 use App\Support\TableExport;
 use App\Support\TableImport;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,10 @@ class TelfordCalendarController extends Controller
     {
         $filters = $this->filters($request);
 
-        $rows = $this->filteredQuery($filters)
+        $query = $this->filteredQuery($filters);
+        $sortState = $this->applySort($query, $request);
+
+        $rows = $query
             ->paginate(50)
             ->withQueryString()
             ->through(fn (TelfordCalendar $r) => [
@@ -41,7 +45,7 @@ class TelfordCalendarController extends Controller
 
         return Inertia::render('Qdn/Maintenance/Calendar', [
             'rows' => $rows,
-            'filters' => (object) array_filter($filters, fn ($v) => $v !== null && $v !== ''),
+            'filters' => (object) array_merge(array_filter($filters, fn ($v) => $v !== null && $v !== ''), $sortState),
             'years' => TelfordCalendar::query()->whereNotNull('cal_year')
                 ->distinct()->orderByDesc('cal_year')->pluck('cal_year'),
             'lists' => LookupMaintenanceController::tabs(),
@@ -57,7 +61,10 @@ class TelfordCalendarController extends Controller
         $filters = $this->filters($request);
         $format = $request->query('format') === 'xlsx' ? 'xlsx' : 'csv';
 
-        $rows = $this->filteredQuery($filters)->lazy()->map(fn (TelfordCalendar $r) => [
+        $query = $this->filteredQuery($filters);
+        $this->applySort($query, $request);
+
+        $rows = $query->lazy()->map(fn (TelfordCalendar $r) => [
             $r->id,
             $r->cal_year,
             $r->cal_quarter,
@@ -264,8 +271,31 @@ class TelfordCalendarController extends Controller
         return TelfordCalendar::query()
             ->when($filters['year'] ?? null, fn ($q, $v) => $q->where('cal_year', $v))
             ->when($filters['workweek'] ?? null, fn ($q, $v) => $q->where('cal_workweek', $v))
-            ->when($filters['month'] ?? null, fn ($q, $v) => $q->where('cal_month', $v))
-            ->orderBy('cal_date');
+            ->when($filters['month'] ?? null, fn ($q, $v) => $q->where('cal_month', $v));
+    }
+
+    // Sortable headings: page key => telford_calendar column.
+    private const SORTABLE = [
+        'cal_date' => 'cal_date',
+        'cal_year' => 'cal_year',
+        'cal_quarter' => 'cal_quarter',
+        'cal_month' => 'cal_month',
+        'cal_workweek' => 'cal_workweek',
+        'created_by' => 'created_by_emp_name',
+        'date_created' => 'date_created',
+        'updated_by' => 'updated_by_emp_name',
+        'date_updated' => 'date_updated',
+    ];
+
+    /** ?sort / ?direction (default: date, oldest first, as before), then date to break ties. */
+    private function applySort($query, Request $request): array
+    {
+        $state = ListQuery::sort($query, $request, self::SORTABLE, 'cal_date', 'asc');
+        if ($state['sort'] !== 'cal_date') {
+            $query->orderBy('cal_date');
+        }
+
+        return $state;
     }
 
     public function store(Request $request)

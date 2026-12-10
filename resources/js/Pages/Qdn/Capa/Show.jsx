@@ -1,22 +1,16 @@
 import { useForm, Head } from "@inertiajs/react";
-import { CheckSquare, ShieldCheck, Wrench } from "lucide-react";
+import { CheckSquare, Wrench } from "lucide-react";
 import QdnDetailCard from "@/Components/QdnDetailCard";
 import RichTextEditor from "@/Components/RichTextEditor";
 import EmployeeSearchSelect from "@/Components/EmployeeSearchSelect";
 import { Timeline, TimelineItem } from "@/Components/Timeline";
 import BackLink from "@/Components/BackLink";
+import DepartmentProgress from "@/Components/DepartmentProgress";
 
-const EMPTY_CONTAINMENT_ROW = {
-    date_processed: "",
-    lot_id: "",
-    part_name: "",
-    qty: "",
-    inspected_by_employee_id: "",
-    inspected_by_name: "",
-    status: "",
-    remarks: "",
-    result_of_inspection: "",
-};
+// Answers CAPA can't take (same list as QdnWorkflowController::NOT_APPLICABLE_PATTERN).
+const NOT_APPLICABLE = /^\s*(n\s*\/\s*a|n\.?\s*a\.?|not\s+applicable|none|nil|-+)\s*$/i;
+const stripHtml = (v) => (v ?? "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
+const isNotApplicable = (v) => { const t = stripHtml(v); return t !== "" && NOT_APPLICABLE.test(t); };
 
 const EMPTY_CORRECTION_ROW = {
     activity: "",
@@ -31,8 +25,6 @@ const EMPTY_CORRECTION_ROW = {
     remarks: "",
 };
 
-// Inspected By: FVI Inspector 1/2
-const INSPECTOR_TITLES = ["FVI Inspector 1", "FVI Inspector 2"];
 // Select Operator/FVI/OQA: FVI Inspector 1/2, QA Inspector 1/2, or *Operator*
 const OPERATOR_TITLES = [
     "FVI Inspector 1",
@@ -45,51 +37,35 @@ const OPERATOR_LIKE = ["%Operator%"];
 const SUPERVISOR_LIKE = ["%Supervisor%"];
 
 /**
- * Submit Corrective & Preventive Action for a QDN, once PE has approved
- * its RCA:
- *   Containment Action ("Insert 3 lots before and after") -- repeatable
- *   lot rows, only saved if the checkbox is checked.
- *   Correction Action ("Rework Traveller") -- repeatable rows, only
- *   saved if the checkbox is checked.
- *   Corrective Action -- a single What/Responsible/When/Status set.
+ * Corrective & Preventive Action for ONE Issued To department (`dept`).
+ * A QDN issued to several departments gets one CAPA from each; CAPA opens
+ * once every department has submitted RCA. Containment is no longer part of CAPA: it is its
+ * own step right after PE Validation (see Qdn/Containment/Show.jsx) and is
+ * shown read-only in QdnDetailCard.
  *
- * Every "select an employee" field (Inspected By, Operator/FVI/OQA,
- * Supervisor, Corrective Action Responsible) is a server-side type-ahead
- * (EmployeeSearchSelect -> GET /employees/search) instead of a preloaded
- * dropdown -- each row carries both the employee's id and name so the
- * summary tables below don't need the old full roster lookups.
+ *   Correction Action ("Rework Traveller") -- optional repeatable rows.
+ *   Corrective Action -- What / Responsible / When / Status, all required.
  *
- * `lastReturn` (present when qdn.capa_round > 1) is the most recent Dept
- * Approval "Wrong" / QA "No" return -- shown as a banner so whoever is
- * updating CAPA can see why it came back without digging through
- * QdnDetailCard's full history section. The fields below are prefilled
- * from that same latest round so nothing has to be retyped; submitting
- * saves them as a NEW round (qdn.capa_round) rather than overwriting the
- * one that got returned -- see QdnWorkflowController@capaShow/capaStore.
+ * N/A is not accepted as an answer anywhere in CAPA (checked here and in
+ * QdnWorkflowController@capaStore).
  *
- * `canSubmit` is false for anyone below Supervisor -- same "visible to
- * all, action restricted" pattern as Rca/Show.jsx (see
- * QdnWorkflowController@assertCanAnswerRcaOrCapa).
- *
- * Props (from QdnWorkflowController@capaShow): qdn, canSubmit, lastReturn,
- * containmentChecked, containment, correctionChecked, correction,
- * correctiveAction, machines
+ * Props (from QdnWorkflowController@capaShow): qdn, dept, departments,
+ * canSubmit, submitBlockedReason, lastReturn, correctionChecked,
+ * correction, correctiveAction, machines
  */
 export default function CapaShow({
     qdn,
+    dept,
+    departments = [],
     canSubmit,
     submitBlockedReason,
     lastReturn,
-    containmentChecked,
-    containment,
     correctionChecked,
     correction,
     correctiveAction,
     machines,
 }) {
     const { data, setData, post, processing, errors } = useForm({
-        containment_checked: containmentChecked,
-        containment,
         correction_checked: correctionChecked,
         correction,
         corrective: {
@@ -103,55 +79,12 @@ export default function CapaShow({
         },
     });
 
-    function toggleContainment(e) {
-        const checked = e.target.checked;
-        setData("containment_checked", checked);
-        if (checked && data.containment.length === 0) {
-            // "Insert 3 lots before and after" -- default to 3 rows the
-            // first time this is checked; "+ add row" covers anything past that.
-            setData("containment", [
-                { ...EMPTY_CONTAINMENT_ROW },
-                { ...EMPTY_CONTAINMENT_ROW },
-                { ...EMPTY_CONTAINMENT_ROW },
-            ]);
-        }
-    }
-
     function toggleCorrection(e) {
         const checked = e.target.checked;
         setData("correction_checked", checked);
         if (checked && data.correction.length === 0) {
             setData("correction", [{ ...EMPTY_CORRECTION_ROW }]);
         }
-    }
-
-    function updateContainmentRow(index, field, value) {
-        const rows = data.containment.slice();
-        rows[index] = { ...rows[index], [field]: value };
-        setData("containment", rows);
-    }
-
-    function updateContainmentInspector(index, employee) {
-        const rows = data.containment.slice();
-        rows[index] = {
-            ...rows[index],
-            inspected_by_employee_id: employee?.EMPLOYID ?? "",
-            inspected_by_name: employee?.EMPLOYNAME ?? "",
-        };
-        setData("containment", rows);
-    }
-
-    function addContainmentRow() {
-        setData("containment", [
-            ...data.containment,
-            { ...EMPTY_CONTAINMENT_ROW },
-        ]);
-    }
-
-    function removeContainmentRow(index) {
-        const rows = data.containment.slice();
-        rows.splice(index, 1);
-        setData("containment", rows);
     }
 
     function updateCorrectionRow(index, field, value) {
@@ -205,9 +138,26 @@ export default function CapaShow({
         });
     }
 
+    // Client-side copy of the server rules, so the Submit button explains
+    // what's missing instead of failing after a round trip.
+    const naFields = [
+        data.corrective.what,
+        ...(data.correction_checked
+            ? data.correction.flatMap((r) => [r.activity, r.remarks])
+            : []),
+    ];
+    const submitHint = naFields.some(isNotApplicable)
+        ? "N/A is not allowed in CAPA. Enter the actual answer."
+        : !data.corrective.what.trim() ||
+            !data.corrective.responsible_employee_id ||
+            !data.corrective.when ||
+            !data.corrective.status
+          ? "Fill in every Corrective Action field (What, Responsible, When, Status)."
+          : null;
+
     function handleSubmit(e) {
         e.preventDefault();
-        post(`/qdn/capa/${qdn.id}`);
+        post(`/qdn/capa/${qdn.id}?dept=${dept.id}`);
     }
 
     const correctiveResponsibleValue = data.corrective.responsible_employee_id
@@ -221,9 +171,11 @@ export default function CapaShow({
         <div className="qdn-page" style={{ maxWidth: 1200 }}>
             <Head title={`CAPA — ${qdn.qdn_no}`} />
             <BackLink href="/qdn/capa" label="Back to Dept CAPA queue" />
-            <h1>Corrective &amp; Preventive Actions (CAPA) — {qdn.qdn_no}</h1>
+            <h1>Corrective &amp; Preventive Actions (CAPA) — {qdn.qdn_no} ({dept.department})</h1>
 
             <QdnDetailCard qdn={qdn} formLayout />
+
+            <DepartmentProgress departments={departments} current={dept} />
 
             {lastReturn && (
                 <div className="qdn-return-banner">
@@ -232,8 +184,8 @@ export default function CapaShow({
                     {lastReturn.stage === "qa"
                         ? " (QA Verification)"
                         : lastReturn.stage === "cross_approval"
-                          ? " (PE / EE / QA / Production Disapproved, returned to RCA)"
-                          : " (Dept Approval)"}
+                        ? " (PE / EE / QA / Production Disapproved, returned to RCA)"
+                        : " (Dept Approval, before that step was removed)"}
                     {lastReturn.returned_at
                         ? ` on ${new Date(lastReturn.returned_at).toLocaleString()}`
                         : ""}
@@ -247,261 +199,6 @@ export default function CapaShow({
 
             <form onSubmit={handleSubmit}>
                 <Timeline>
-                    <TimelineItem icon={ShieldCheck} title="Containment Action">
-                        <label className="qdn-checkbox">
-                            <input
-                                type="checkbox"
-                                checked={data.containment_checked}
-                                onChange={toggleContainment}
-                            />
-                            Insert 3 lots before and after
-                        </label>
-
-                        {data.containment_checked && (
-                            <>
-                                <table
-                                    className="qdn-table"
-                                    style={{ marginTop: 12 }}
-                                >
-                                    <thead>
-                                        <tr>
-                                            <th>Date Processed</th>
-                                            <th>Lot ID</th>
-                                            <th>Part Name</th>
-                                            <th>Qty</th>
-                                            <th style={{ minWidth: 200 }}>
-                                                Inspected By
-                                            </th>
-                                            <th>Status</th>
-                                            <th style={{ minWidth: 220 }}>
-                                                Remarks
-                                            </th>
-                                            <th>Result of Inspection</th>
-                                            <th></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {data.containment.map((row, index) => (
-                                            <tr key={index}>
-                                                <td>
-                                                    <input
-                                                        type="datetime-local"
-                                                        value={
-                                                            row.date_processed ??
-                                                            ""
-                                                        }
-                                                        onChange={(e) =>
-                                                            updateContainmentRow(
-                                                                index,
-                                                                "date_processed",
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                    />
-                                                </td>
-                                                <td>
-                                                    <input
-                                                        type="text"
-                                                        value={row.lot_id ?? ""}
-                                                        onChange={(e) =>
-                                                            updateContainmentRow(
-                                                                index,
-                                                                "lot_id",
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                    />
-                                                </td>
-                                                <td>
-                                                    <input
-                                                        type="text"
-                                                        value={
-                                                            row.part_name ?? ""
-                                                        }
-                                                        onChange={(e) =>
-                                                            updateContainmentRow(
-                                                                index,
-                                                                "part_name",
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                    />
-                                                </td>
-                                                <td>
-                                                    <input
-                                                        type="number"
-                                                        min="0"
-                                                        style={{ width: 80 }}
-                                                        value={row.qty ?? ""}
-                                                        onChange={(e) =>
-                                                            updateContainmentRow(
-                                                                index,
-                                                                "qty",
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                    />
-                                                </td>
-                                                <td>
-                                                    <EmployeeSearchSelect
-                                                        compact
-                                                        value={
-                                                            row.inspected_by_employee_id
-                                                                ? {
-                                                                      EMPLOYID:
-                                                                          row.inspected_by_employee_id,
-                                                                      EMPLOYNAME:
-                                                                          row.inspected_by_name,
-                                                                  }
-                                                                : null
-                                                        }
-                                                        titles={
-                                                            INSPECTOR_TITLES
-                                                        }
-                                                        placeholder="Inspector…"
-                                                        onChange={(employee) =>
-                                                            updateContainmentInspector(
-                                                                index,
-                                                                employee,
-                                                            )
-                                                        }
-                                                    />
-                                                </td>
-                                                <td>
-                                                    <select
-                                                        value={row.status ?? ""}
-                                                        onChange={(e) =>
-                                                            updateContainmentRow(
-                                                                index,
-                                                                "status",
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                    >
-                                                        <option value="">
-                                                            --
-                                                        </option>
-                                                        <option value="open">
-                                                            Open
-                                                        </option>
-                                                        <option value="done">
-                                                            Done
-                                                        </option>
-                                                    </select>
-                                                </td>
-                                                <td>
-                                                    <RichTextEditor
-                                                        value={row.remarks}
-                                                        onChange={(html) =>
-                                                            updateContainmentRow(
-                                                                index,
-                                                                "remarks",
-                                                                html,
-                                                            )
-                                                        }
-                                                    />
-                                                </td>
-                                                <td>
-                                                    <input
-                                                        type="text"
-                                                        value={
-                                                            row.result_of_inspection ??
-                                                            ""
-                                                        }
-                                                        onChange={(e) =>
-                                                            updateContainmentRow(
-                                                                index,
-                                                                "result_of_inspection",
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                    />
-                                                </td>
-                                                <td>
-                                                    <button
-                                                        type="button"
-                                                        className="qdn-btn qdn-btn-secondary"
-                                                        onClick={() =>
-                                                            removeContainmentRow(
-                                                                index,
-                                                            )
-                                                        }
-                                                    >
-                                                        Remove
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                                {errors.containment && (
-                                    <p className="qdn-field-error">
-                                        {errors.containment}
-                                    </p>
-                                )}
-                                <button
-                                    type="button"
-                                    className="qdn-btn"
-                                    onClick={addContainmentRow}
-                                >
-                                    + add row
-                                </button>
-
-                                <h3 style={{ marginTop: 20 }}>
-                                    Summary of lots
-                                </h3>
-                                <table className="qdn-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Date Processed</th>
-                                            <th>Lot ID</th>
-                                            <th>Part Name</th>
-                                            <th>Qty</th>
-                                            <th>Inspected By</th>
-                                            <th>Status</th>
-                                            <th>Remarks</th>
-                                            <th>Results of Inspection</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {data.containment.length === 0 && (
-                                            <tr>
-                                                <td colSpan={8}>
-                                                    No lots added yet.
-                                                </td>
-                                            </tr>
-                                        )}
-                                        {data.containment.map((row, index) => (
-                                            <tr key={index}>
-                                                <td>
-                                                    {row.date_processed || "—"}
-                                                </td>
-                                                <td>{row.lot_id || "—"}</td>
-                                                <td>{row.part_name || "—"}</td>
-                                                <td>{row.qty || "—"}</td>
-                                                <td>
-                                                    {row.inspected_by_name ||
-                                                        "—"}
-                                                </td>
-                                                <td>{row.status || "—"}</td>
-                                                <td
-                                                    dangerouslySetInnerHTML={{
-                                                        __html:
-                                                            row.remarks || "—",
-                                                    }}
-                                                />
-                                                <td>
-                                                    {row.result_of_inspection ||
-                                                        "—"}
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </>
-                        )}
-                    </TimelineItem>
-
                     <TimelineItem icon={Wrench} title="Correction Action">
                         <label className="qdn-checkbox">
                             <input
@@ -791,7 +488,7 @@ export default function CapaShow({
                     <TimelineItem icon={CheckSquare} title="Corrective Action">
                         <div className="qdn-form">
                             <div className="qdn-field qdn-field-wide">
-                                <label htmlFor="corrective_what">What</label>
+                                <label htmlFor="corrective_what">What *</label>
                                 <textarea
                                     id="corrective_what"
                                     rows={3}
@@ -800,18 +497,24 @@ export default function CapaShow({
                                         updateCorrective("what", e.target.value)
                                     }
                                 />
+                                {errors["corrective.what"] && (
+                                    <p className="qdn-field-error">{errors["corrective.what"]}</p>
+                                )}
                             </div>
                             <div className="qdn-field">
                                 <label htmlFor="corrective_responsible">
-                                    Responsible
+                                    Responsible *
                                 </label>
                                 <EmployeeSearchSelect
                                     value={correctiveResponsibleValue}
                                     onChange={updateCorrectiveResponsible}
                                 />
+                                {errors["corrective.responsible_employee_id"] && (
+                                    <p className="qdn-field-error">{errors["corrective.responsible_employee_id"]}</p>
+                                )}
                             </div>
                             <div className="qdn-field">
-                                <label htmlFor="corrective_when">When</label>
+                                <label htmlFor="corrective_when">When *</label>
                                 <input
                                     id="corrective_when"
                                     type="date"
@@ -820,10 +523,13 @@ export default function CapaShow({
                                         updateCorrective("when", e.target.value)
                                     }
                                 />
+                                {errors["corrective.when"] && (
+                                    <p className="qdn-field-error">{errors["corrective.when"]}</p>
+                                )}
                             </div>
                             <div className="qdn-field">
                                 <label htmlFor="corrective_status">
-                                    Status
+                                    Status *
                                 </label>
                                 <select
                                     id="corrective_status"
@@ -839,24 +545,24 @@ export default function CapaShow({
                                     <option value="open">Open</option>
                                     <option value="done">Done</option>
                                 </select>
+                                {errors["corrective.status"] && (
+                                    <p className="qdn-field-error">{errors["corrective.status"]}</p>
+                                )}
                             </div>
+                            <p className="qdn-field-hint qdn-field-wide">
+                                Every Corrective Action field is required. N/A is not accepted.
+                            </p>
                         </div>
                     </TimelineItem>
                 </Timeline>
 
                 {!canSubmit && (
                     <p className="qdn-restricted-notice">
-                        Only a Supervisor, Section Head, Engineer or Manager of
-                        the Issued To department, or the Issued To employee's
-                        approver, can submit CAPA. You can still fill this out,
-                        but submitting requires someone at that level to sign in
-                        and click Submit.
-                        {submitBlockedReason && (
-                            <>
-                                <br />
-                                {submitBlockedReason}
-                            </>
-                        )}
+                        Only a Supervisor, Section Head, Engineer or Manager of the
+                        Issued To department, or the Issued To employee's approver, can submit CAPA. You can still fill this out, but submitting
+                        requires someone at that level to sign in and click
+                        Submit.
+                        {submitBlockedReason && <><br />{submitBlockedReason}</>}
                     </p>
                 )}
 
@@ -864,10 +570,18 @@ export default function CapaShow({
                     <button
                         type="submit"
                         className="qdn-btn"
-                        disabled={processing || !canSubmit}
+                        disabled={processing || !canSubmit || !!submitHint}
                     >
                         Submit
                     </button>
+                    {submitHint && canSubmit && (
+                        <p className="qdn-field-hint">{submitHint}</p>
+                    )}
+                    {Object.keys(errors)
+                        .filter((k) => k.startsWith("correction"))
+                        .map((k) => (
+                            <p key={k} className="qdn-field-error">{errors[k]}</p>
+                        ))}
                 </div>
             </form>
         </div>
