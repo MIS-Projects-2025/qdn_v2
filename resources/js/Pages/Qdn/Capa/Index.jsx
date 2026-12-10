@@ -21,6 +21,7 @@ export default function CapaIndex({ department, qdns }) {
             </p>
 
             <QdnListTable
+                storageKey="capa"
                 qdns={qdns}
                 dateLabel="QDN Submitted"
                 actionLabel="Update CAPA"

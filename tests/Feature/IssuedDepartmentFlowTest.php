@@ -182,7 +182,7 @@ class IssuedDepartmentFlowTest extends TestCase
 
     // -- Containment -------------------------------------------------------------
 
-    public function test_containment_no_needs_remarks_and_opens_rca_capa(): void
+    public function test_containment_no_needs_remarks_and_opens_rca(): void
     {
         $id = $this->qdn(Qdn::STATUS_FOR_CONTAINMENT, ['issued_department' => 'Production']);
         DashboardTest::addIssuedDepartment($id, 'Production', '2001');
@@ -206,51 +206,71 @@ class IssuedDepartmentFlowTest extends TestCase
             ->post("/qdn/containment/{$id}", ['answer' => 'no', 'remarks' => 'Isolated unit, no other lots affected'])
             ->assertRedirect()->assertSessionHasNoErrors();
 
-        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA_CAPA, $this->qdnStatus($id));
+        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA, $this->qdnStatus($id));
         $q = DB::table('qdns')->where('id', $id)->first();
         $this->assertSame('no', $q->containment_answer);
         $this->assertSame('Isolated unit, no other lots affected', $q->containment_remarks);
         $this->assertSame('User 2101', $q->containment_submitted_by);
     }
 
-    public function test_containment_yes_needs_at_least_one_lot(): void
+    public function test_containment_yes_needs_every_lot_field_and_rejects_na(): void
     {
         $id = $this->qdn(Qdn::STATUS_FOR_CONTAINMENT, ['issued_department' => 'Production']);
         DashboardTest::addIssuedDepartment($id, 'Production', '2001');
-        $blank = ['lot_id' => '', 'part_name' => '', 'qty' => ''];
+        $as = fn () => $this->as('2101', 'Production Supervisor', 'Production');
+        $lot = fn (string $lotId) => [
+            'date_processed' => '2026-12-01T08:00', 'lot_id' => $lotId, 'part_name' => 'P1', 'qty' => 100,
+            'inspected_by_employee_id' => '2001', 'status' => 'done', 'remarks' => '<p>Checked 100%</p>',
+            'result_of_inspection' => 'No reject',
+        ];
 
-        $this->as('2101', 'Production Supervisor', 'Production')
-            ->post("/qdn/containment/{$id}", ['answer' => 'yes', 'lots' => [$blank, $blank, $blank]])
-            ->assertSessionHasErrors('lots');
+        // No lots, blank rows, half-filled rows and N/A are all rejected.
+        $as()->post("/qdn/containment/{$id}", ['answer' => 'yes', 'lots' => []])->assertSessionHasErrors('lots');
+        $as()->post("/qdn/containment/{$id}", ['answer' => 'yes', 'lots' => [['lot_id' => '']]])
+            ->assertSessionHasErrors(['lots', 'lots.0.lot_id', 'lots.0.part_name']);
+        $as()->post("/qdn/containment/{$id}", ['answer' => 'yes', 'lots' => [$lot('LOT2'), ['lot_id' => 'LOT3', 'qty' => 80]]])
+            ->assertSessionHasErrors(['lots.1.part_name', 'lots.1.status']);
+        $na = $lot('LOT2');
+        $na['result_of_inspection'] = 'N/A';
+        $na['remarks'] = '<p>n/a</p>';
+        $as()->post("/qdn/containment/{$id}", ['answer' => 'yes', 'lots' => [$na]])
+            ->assertSessionHasErrors(['lots.0.result_of_inspection', 'lots.0.remarks']);
+        $this->assertSame(Qdn::STATUS_FOR_CONTAINMENT, $this->qdnStatus($id));
 
-        $this->as('2101', 'Production Supervisor', 'Production')
-            ->post("/qdn/containment/{$id}", ['answer' => 'yes', 'lots' => [
-                ['lot_id' => 'LOT2', 'part_name' => 'P1', 'qty' => 100, 'status' => 'done'],
-                ['lot_id' => 'LOT3', 'qty' => 80],
-                $blank,
-            ]])->assertRedirect()->assertSessionHasNoErrors();
+        $as()->post("/qdn/containment/{$id}", ['answer' => 'yes', 'lots' => [$lot('LOT2'), $lot('LOT3')]])
+            ->assertRedirect()->assertSessionHasNoErrors();
 
-        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA_CAPA, $this->qdnStatus($id));
+        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA, $this->qdnStatus($id));
         $this->assertSame(['LOT2', 'LOT3'], DB::table('qdn_capa_containment_lots')->where('qdn_id', $id)->orderBy('sort_order')->pluck('lot_id')->all());
         $this->assertSame('yes', DB::table('qdns')->where('id', $id)->value('containment_answer'));
     }
 
-    // -- RCA + CAPA in parallel ------------------------------------------------
-
-    public function test_each_department_answers_rca_and_capa_at_the_same_time(): void
+    public function test_containment_no_rejects_na_remarks(): void
     {
-        $id = $this->qdn(Qdn::STATUS_FOR_DEPT_RCA_CAPA, ['issued_department' => 'Production']);
+        $id = $this->qdn(Qdn::STATUS_FOR_CONTAINMENT, ['issued_department' => 'Production']);
+        DashboardTest::addIssuedDepartment($id, 'Production', '2001');
+
+        foreach (['N/A', 'na', 'None', '-', '   '] as $remarks) {
+            $this->as('2101', 'Production Supervisor', 'Production')
+                ->post("/qdn/containment/{$id}", ['answer' => 'no', 'remarks' => $remarks])
+                ->assertSessionHasErrors('remarks');
+        }
+        $this->assertSame(Qdn::STATUS_FOR_CONTAINMENT, $this->qdnStatus($id));
+    }
+
+    // -- RCA, then CAPA ----------------------------------------------------------
+
+    public function test_every_department_answers_rca_then_every_department_answers_capa(): void
+    {
+        $id = $this->qdn(Qdn::STATUS_FOR_DEPT_RCA, ['issued_department' => 'Production']);
         $prod = DashboardTest::addIssuedDepartment($id, 'Production', '2001');
         $ee = DashboardTest::addIssuedDepartment($id, 'Equipment Engineering', '3001', 1);
 
-        // Both departments see the QDN in their RCA and CAPA queues.
-        $this->as('3100', 'EE Supervisor', 'Equipment Engineering')->get('/qdn/capa')
-            ->assertInertia(fn (Assert $p) => $p->has('qdns', 1)->where('qdns.0.dept_id', $ee)->where('qdnCounts.capa', 1)->where('qdnCounts.rca', 1));
-
-        // Production submits CAPA before RCA -- allowed.
+        // Both departments see it in RCA; CAPA isn't open yet.
+        $this->as('3100', 'EE Supervisor', 'Equipment Engineering')->get('/qdn/rca')
+            ->assertInertia(fn (Assert $p) => $p->has('qdns', 1)->where('qdns.0.dept_id', $ee)->where('qdnCounts.rca', 1)->where('qdnCounts.capa', 0));
         $this->as('2101', 'Production Supervisor', 'Production')
-            ->post("/qdn/capa/{$id}?dept={$prod}", $this->capa('Prod: retrain operators'))->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA_CAPA, $this->qdnStatus($id));
+            ->post("/qdn/capa/{$id}?dept={$prod}", $this->capa('too early'))->assertStatus(409);
 
         // Equipment Engineering can't answer for Production.
         $this->as('3100', 'EE Supervisor', 'Equipment Engineering')
@@ -258,16 +278,25 @@ class IssuedDepartmentFlowTest extends TestCase
 
         $this->as('2101', 'Production Supervisor', 'Production')
             ->post("/qdn/rca/{$id}?dept={$prod}", $this->rca())->assertRedirect();
-        // Production is done, Equipment Engineering isn't.
-        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA_CAPA, $this->qdnStatus($id));
+        // Production is done, Equipment Engineering isn't: still at RCA.
+        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA, $this->qdnStatus($id));
         $this->assertNull(DB::table('qdns')->where('id', $id)->value('rca_submitted_at'));
 
         $this->as('3100', 'EE Supervisor', 'Equipment Engineering')
             ->post("/qdn/rca/{$id}", $this->rca())->assertRedirect();
+        // Every department submitted RCA -> CAPA.
+        $this->assertSame(Qdn::STATUS_FOR_DEPT_CAPA, $this->qdnStatus($id));
+        $this->as('3100', 'EE Supervisor', 'Equipment Engineering')->get('/qdn/capa')
+            ->assertInertia(fn (Assert $p) => $p->has('qdns', 1)->where('qdnCounts.capa', 1)->where('qdnCounts.rca', 0));
+
+        $this->as('2101', 'Production Supervisor', 'Production')
+            ->post("/qdn/capa/{$id}?dept={$prod}", $this->capa('Prod: retrain operators'))->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(Qdn::STATUS_FOR_DEPT_CAPA, $this->qdnStatus($id));
+
         $this->as('3100', 'EE Supervisor', 'Equipment Engineering')
             ->post("/qdn/capa/{$id}", $this->capa('Replace worn capillary'))->assertRedirect()->assertSessionHasNoErrors();
 
-        // Every department has both -> straight to PE / EE / QA / Production approval.
+        // Every department submitted CAPA -> PE / EE / QA / Production approval.
         $this->assertSame(Qdn::STATUS_FOR_CROSS_APPROVAL, $this->qdnStatus($id));
         $q = DB::table('qdns')->where('id', $id)->first();
         $this->assertNotNull($q->rca_submitted_at);
@@ -279,7 +308,7 @@ class IssuedDepartmentFlowTest extends TestCase
 
     public function test_capa_rejects_na_and_blank_answers(): void
     {
-        $id = $this->qdn(Qdn::STATUS_FOR_DEPT_RCA_CAPA, ['issued_department' => 'Production']);
+        $id = $this->qdn(Qdn::STATUS_FOR_DEPT_CAPA, ['issued_department' => 'Production']);
         $prod = DashboardTest::addIssuedDepartment($id, 'Production', '2001');
         $as = fn () => $this->as('2101', 'Production Supervisor', 'Production');
 
@@ -316,26 +345,26 @@ class IssuedDepartmentFlowTest extends TestCase
         $this->as('5001', 'QA Engineer', 'Quality Assurance')
             ->post("/qa/verification/{$id}", ['capa_implemented' => 'no', 'notes' => 'Not done on line 2'])->assertRedirect();
 
-        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA_CAPA, $this->qdnStatus($id));
+        $this->assertSame(Qdn::STATUS_FOR_DEPT_CAPA, $this->qdnStatus($id));
         $this->assertSame(2, (int) DB::table('qdns')->where('id', $id)->value('capa_round'));
         $rows = DB::table('qdn_issued_departments')->where('qdn_id', $id)->get();
         $this->assertTrue($rows->every(fn ($r) => $r->rca_submitted_at !== null && $r->capa_submitted_at === null));
 
-        // Cross-approval disapproval reopens both.
+        // Cross-approval disapproval sends it back to RCA (then CAPA).
         DB::table('qdns')->where('id', $id)->update(['status' => Qdn::STATUS_FOR_CROSS_APPROVAL]);
         DB::table('qdn_issued_departments')->where('qdn_id', $id)->update($done);
 
         $this->as('6001', 'PE Supervisor', 'Process Engineering')
             ->post("/qdn/cross-approval/{$id}/disapprove", ['remarks' => 'Root cause is wrong'])->assertRedirect();
 
-        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA_CAPA, $this->qdnStatus($id));
+        $this->assertSame(Qdn::STATUS_FOR_DEPT_RCA, $this->qdnStatus($id));
         $rows = DB::table('qdn_issued_departments')->where('qdn_id', $id)->get();
         $this->assertTrue($rows->every(fn ($r) => $r->rca_submitted_at === null && $r->capa_submitted_at === null));
     }
 
     public function test_record_page_lists_every_department(): void
     {
-        $id = $this->qdn(Qdn::STATUS_FOR_DEPT_RCA_CAPA, ['issued_department' => 'Production', 'containment_answer' => 'no', 'containment_remarks' => 'none needed']);
+        $id = $this->qdn(Qdn::STATUS_FOR_DEPT_RCA, ['issued_department' => 'Production', 'containment_answer' => 'no', 'containment_remarks' => 'none needed']);
         DashboardTest::addIssuedDepartment($id, 'Production', '2001');
         DashboardTest::addIssuedDepartment($id, 'Equipment Engineering', '3001', 1);
 
@@ -352,5 +381,29 @@ class IssuedDepartmentFlowTest extends TestCase
         $this->assertFalse(\Illuminate\Support\Facades\Route::has('pe.rca.store'));
         $this->assertFalse(defined(Qdn::class . '::STATUS_FOR_PE_RCA_VALIDATION'));
         $this->assertArrayNotHasKey('for_pe_rca_validation', Qdn::STATUS_LABELS);
+    }
+
+    public function test_issued_to_employee_sees_it_even_if_their_department_name_differs(): void
+    {
+        $id = $this->qdn(Qdn::STATUS_FOR_CONTAINMENT, ['issued_department' => 'PRODUCTION - LINE 2']);
+        DashboardTest::addIssuedDepartment($id, 'PRODUCTION - LINE 2', '2001');
+
+        // 2001 is the Issued To employee; their Authify department is spelled differently.
+        $this->as('2001', 'Production Supervisor', 'PROD')->get('/qdn/containment')
+            ->assertInertia(fn (Assert $p) => $p->has('qdns', 1)->where('qdnCounts.containment', 1));
+    }
+
+    public function test_qdn_without_issued_department_row_is_backfilled_into_the_queue(): void
+    {
+        $id = $this->qdn(Qdn::STATUS_FOR_DEPT_RCA, ['issued_department' => 'Production']);
+        DB::table('qdn_validations')->insert([
+            'qdn_id' => $id, 'issued_to_employee_id' => '2001', 'issued_to_name' => 'Emp 2001',
+            'department' => 'Production', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->assertSame(0, DB::table('qdn_issued_departments')->where('qdn_id', $id)->count());
+
+        $this->as('2101', 'Production Supervisor', 'Production')->get('/qdn/rca')
+            ->assertInertia(fn (Assert $p) => $p->has('qdns', 1)->where('qdnCounts.rca', 1));
+        $this->assertSame('2001', DB::table('qdn_issued_departments')->where('qdn_id', $id)->value('issued_to_employee_id'));
     }
 }

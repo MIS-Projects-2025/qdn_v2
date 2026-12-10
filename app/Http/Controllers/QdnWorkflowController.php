@@ -334,21 +334,47 @@ class QdnWorkflowController extends Controller
 
         $isYes = $data['answer'] === Qdn::CONTAINMENT_YES;
         $lots = [];
+        $errors = [];
         if ($isYes) {
+            // Every lot row shown must be filled in completely (remove the
+            // rows you don't need); N/A is not an answer.
+            $labels = [
+                'date_processed' => 'Date Processed',
+                'lot_id' => 'Lot ID',
+                'part_name' => 'Part Name',
+                'qty' => 'Qty',
+                'inspected_by_employee_id' => 'Inspected By',
+                'status' => 'Status',
+                'remarks' => 'Remarks',
+                'result_of_inspection' => 'Result of Inspection',
+            ];
             foreach ($data['lots'] ?? [] as $i => $row) {
-                if (!self::rowHasData($row, ['date_processed', 'lot_id', 'part_name', 'qty', 'inspected_by_employee_id', 'status', 'result_of_inspection'])) {
-                    continue;
-                }
-                if (trim((string) ($row['lot_id'] ?? '')) === '') {
-                    throw ValidationException::withMessages(["lots.{$i}.lot_id" => 'Enter the Lot ID for every lot you filled in.']);
+                foreach ($labels as $field => $label) {
+                    $value = $row[$field] ?? null;
+                    $text = trim(html_entity_decode(strip_tags((string) $value)));
+                    if ($text === '') {
+                        $errors["lots.{$i}.{$field}"] = "Enter {$label}.";
+                    } elseif (self::isNotApplicable($value)) {
+                        $errors["lots.{$i}.{$field}"] = "N/A is not allowed in {$label}. Enter the actual answer.";
+                    }
                 }
                 $lots[] = $row;
             }
             if (!$lots) {
-                throw ValidationException::withMessages(['lots' => 'Enter at least one lot (Lot ID) when Containment is Yes.']);
+                $errors['lots'] = 'Enter at least one lot when Containment is Yes.';
+            } elseif ($errors) {
+                $errors['lots'] = 'Fill in every field of every lot (remove the rows you don\'t need). N/A is not accepted.';
             }
-        } elseif (trim(strip_tags((string) ($data['remarks'] ?? ''))) === '') {
-            throw ValidationException::withMessages(['remarks' => 'Enter the remarks (required when Containment is No).']);
+        } else {
+            $remarks = trim(html_entity_decode(strip_tags((string) ($data['remarks'] ?? ''))));
+            if ($remarks === '') {
+                $errors['remarks'] = 'Enter the remarks (required when Containment is No).';
+            } elseif (self::isNotApplicable($remarks)) {
+                $errors['remarks'] = 'N/A is not allowed in Remarks. Explain why no containment is needed.';
+            }
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
         }
 
         DB::transaction(function () use ($qdn, $data, $isYes, $lots) {

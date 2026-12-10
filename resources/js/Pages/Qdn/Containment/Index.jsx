@@ -17,6 +17,7 @@ export default function ContainmentIndex({ department, qdns }) {
             <h1>For Containment — {department ?? '—'}</h1>
 
             <QdnListTable
+                storageKey="containment"
                 qdns={qdns}
                 dateLabel="QDN Submitted"
                 actionLabel="Update Containment"

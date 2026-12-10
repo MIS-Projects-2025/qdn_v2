@@ -21,6 +21,7 @@ export default function RcaIndex({ department, qdns }) {
             </p>
 
             <QdnListTable
+                storageKey="rca"
                 qdns={qdns}
                 dateLabel="QDN Submitted"
                 actionLabel="Update RCA"

@@ -2,12 +2,26 @@ import { Head, Link } from "@inertiajs/react";
 import { CheckCircle2, Clock, Users } from "lucide-react";
 import BackLink from "@/Components/BackLink";
 import { ClassificationBadge } from "@/Components/Badges";
+import { ListToolbar, SortableTh, emptyMessage, useClientList } from "@/Components/ListControls";
+
+const splitDepartments = (q) =>
+    String(q.issued_department ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+// Approvals given so far (sorts the Approvals column; fewest first = furthest to go).
+const approvedCount = (q) => Object.values(q.approvals ?? {}).filter((a) => a.approved).length;
+
+// "My approval" filter: only meaningful for rows where I approve (q.my_key).
+const myApproval = (q) =>
+    !q.my_key ? "not_mine" : q.approvals?.[q.my_key]?.approved ? "done" : "waiting";
 
 /**
  * PE / EE / QA / Production approval queue: QDNs whose Issued To departments all submitted RCA and CAPA, and now
  * need one approval each from Process Engineering, Equipment Engineering
  * and QA. Props (QdnCrossApprovalController@index): qdns, myDepartmentKey,
- * departments.
+ * departments. Search, filters and sortable headings: Components/ListControls.
  */
 export function ApprovalChips({ approvals }) {
     return (
@@ -28,6 +42,34 @@ export function ApprovalChips({ approvals }) {
 
 export default function CrossApprovalIndex({ qdns, myDepartmentKey, myIssuingDepartment, departments }) {
     const myLabel = myDepartmentKey ? departments[myDepartmentKey] : null;
+    const list = useClientList(qdns, {
+        searchKeys: [
+            "qdn_no", "lot_id", "customer_name", "device_name", "classification", "issued_department",
+            // approval chips: department names, and who approved
+            (q) => Object.values(q.approvals ?? {}).map((a) => `${a.label} ${a.approved_by ?? ""}`),
+        ],
+        filters: [
+            { key: "classification", label: "Classification" },
+            { key: "issued_department", label: "Issued Department", value: splitDepartments },
+            { key: "customer_name", label: "Customer" },
+            {
+                key: "my_approval",
+                label: "My Approval",
+                value: myApproval,
+                options: [
+                    { value: "waiting", label: "Waiting for my approval" },
+                    { value: "done", label: "Already approved" },
+                    { value: "not_mine", label: "Not mine to approve" },
+                ],
+            },
+        ],
+        dateKey: "created_at",
+        dateLabel: "Submitted",
+        defaultSort: { field: "created_at", direction: "asc" }, // oldest waiting first
+        storageKey: "cross-approval",
+        sortValue: (q, field) => (field === "approvals" ? approvedCount(q) : q[field]),
+    });
+    const th = (field, label) => <SortableTh field={field} label={label} sort={list.sort} onSort={list.sortBy} />;
 
     return (
         <div className="qdn-page">
@@ -46,25 +88,28 @@ export default function CrossApprovalIndex({ qdns, myDepartmentKey, myIssuingDep
                       : " You can view this queue but not approve."}
             </p>
 
+            <ListToolbar list={list} noun="QDN" searchPlaceholder="QDN No, lot ID, customer, device, department…" />
+
             <div className="qdn-table-scroll">
                 <table className="qdn-table">
                     <thead>
                         <tr>
-                            <th>QDN No</th>
-                            <th>Lot ID</th>
-                            <th>Issued Department</th>
-                            <th>Classification</th>
-                            <th>Approvals</th>
+                            {th("qdn_no", "QDN No")}
+                            {th("lot_id", "Lot ID")}
+                            {th("issued_department", "Issued Department")}
+                            {th("classification", "Classification")}
+                            {th("approvals", "Approvals")}
+                            {th("created_at", "Submitted")}
                             <th>Action</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {qdns.length === 0 ? (
+                        {list.rows.length === 0 ? (
                             <tr>
-                                <td colSpan={6} className="qdn-empty">No QDNs waiting for PE / EE / QA / Production approval.</td>
+                                <td colSpan={7} className="qdn-empty">{emptyMessage(list, "No QDNs waiting for PE / EE / QA / Production approval.")}</td>
                             </tr>
                         ) : (
-                            qdns.map((q) => {
+                            list.rows.map((q) => {
                                 const mineDone = q.my_key && q.approvals[q.my_key]?.approved;
                                 return (
                                     <tr key={q.id}>
@@ -73,6 +118,7 @@ export default function CrossApprovalIndex({ qdns, myDepartmentKey, myIssuingDep
                                         <td>{q.issued_department ?? "—"}</td>
                                         <td><ClassificationBadge classification={q.classification} /></td>
                                         <td><ApprovalChips approvals={q.approvals} /></td>
+                                        <td>{q.created_at ? new Date(q.created_at).toLocaleString() : "—"}</td>
                                         <td>
                                             <Link href={`/qdn/cross-approval/${q.id}`} className="qdn-icon-link" title="Open">
                                                 <Users size={16} />

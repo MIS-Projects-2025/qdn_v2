@@ -16,6 +16,7 @@ export default function QaVerificationIndex({ qdns }) {
             <h1>For QA Verification</h1>
 
             <QdnListTable
+                storageKey="qa-verification"
                 qdns={qdns}
                 dateLabel="QDN Submitted"
                 actionLabel="Verify"
