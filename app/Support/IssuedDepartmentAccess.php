@@ -192,6 +192,26 @@ class IssuedDepartmentAccess
      * its latest Issued To (qdn_validations), so it shows in the queues.
      * Runs at most once per request (one cheap query when nothing is missing).
      */
+    /**
+     * Self-heal: Containment comes before RCA. A QDN at For Dept RCA whose
+     * Containment was never answered (sent there by older code, e.g. a PE
+     * Validation or Create QDN from before this change, or a disapproval of
+     * an older QDN) goes back to For Containment. Logged to laravel.log.
+     */
+    public static function sendSkippedContainmentBack(): void
+    {
+        rescue(function () {
+            $nos = Qdn::query()->where('status', Qdn::STATUS_FOR_DEPT_RCA)
+                ->whereNull('containment_submitted_at')->pluck('qdn_no')->all();
+            if (!$nos) {
+                return;
+            }
+            Qdn::query()->where('status', Qdn::STATUS_FOR_DEPT_RCA)->whereNull('containment_submitted_at')
+                ->update(['status' => Qdn::STATUS_FOR_CONTAINMENT, 'updated_at' => now()]);
+            \Illuminate\Support\Facades\Log::info('QDN: For Dept RCA without Containment moved back to For Containment: ' . implode(', ', $nos));
+        }, null, report: true);
+    }
+
     public static function backfillMissingDepartments(): void
     {
         $request = request();
@@ -199,6 +219,8 @@ class IssuedDepartmentAccess
             return;
         }
         $request->attributes->set('qdn_backfilled_departments', true);
+
+        self::sendSkippedContainmentBack();
 
         (function () {
             rescue(function () {

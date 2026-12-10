@@ -434,6 +434,10 @@ class QdnWorkflowController extends Controller
 
     public function rcaShow(Request $request, Qdn $qdn): Response
     {
+        if ($qdn->status === Qdn::STATUS_FOR_DEPT_RCA && !$qdn->containment_submitted_at) {
+            IssuedDepartmentAccess::sendSkippedContainmentBack();
+            $qdn->refresh();
+        }
         $this->redirectIfNotAt($qdn, Qdn::STATUS_FOR_DEPT_RCA, 'Dept RCA');
         $dept = $this->resolveDepartment($request, $qdn, 'rca_submitted_at');
 
@@ -492,6 +496,7 @@ class QdnWorkflowController extends Controller
     public function rcaStore(Request $request, Qdn $qdn): RedirectResponse
     {
         abort_unless($qdn->status === Qdn::STATUS_FOR_DEPT_RCA, 409, 'This QDN is not currently awaiting RCA.');
+        abort_unless($qdn->containment_submitted_at !== null, 409, 'Containment must be submitted before RCA.');
         $dept = $this->resolveDepartment($request, $qdn, 'rca_submitted_at');
         if (!IssuedDepartmentAccess::canAnswer($qdn, $dept)) {
             throw new HttpException(403, IssuedDepartmentAccess::blockReason($qdn, $dept) ?? IssuedDepartmentAccess::ruleSentence($dept));
