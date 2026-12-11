@@ -157,6 +157,26 @@ class Qdn extends Model
         self::STATUS_FOR_QA_VERIFICATION,
     ];
 
+    /** config/qdn.php require_containment (.env QDN_REQUIRE_CONTAINMENT). */
+    public static function containmentRequired(): bool
+    {
+        return (bool) config('qdn.require_containment', true);
+    }
+
+    /**
+     * With Containment switched off, any code that sends a QDN to For
+     * Containment (PE Validation, Create QDN for Customer: Others) sends it
+     * to For Dept RCA instead.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Qdn $qdn) {
+            if ($qdn->status === self::STATUS_FOR_CONTAINMENT && $qdn->isDirty('status') && !self::containmentRequired()) {
+                $qdn->status = self::STATUS_FOR_DEPT_RCA;
+            }
+        });
+    }
+
     public function statusLabel(): string
     {
         return self::STATUS_LABELS[$this->status] ?? $this->status;

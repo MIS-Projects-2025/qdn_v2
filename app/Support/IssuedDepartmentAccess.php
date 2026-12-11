@@ -200,6 +200,21 @@ class IssuedDepartmentAccess
      */
     public static function sendSkippedContainmentBack(): void
     {
+        if (!Qdn::containmentRequired()) {
+            // Containment switched off: QDNs waiting there move on to RCA.
+            rescue(function () {
+                $nos = Qdn::query()->where('status', Qdn::STATUS_FOR_CONTAINMENT)->pluck('qdn_no')->all();
+                if (!$nos) {
+                    return;
+                }
+                Qdn::query()->where('status', Qdn::STATUS_FOR_CONTAINMENT)
+                    ->update(['status' => Qdn::STATUS_FOR_DEPT_RCA, 'updated_at' => now()]);
+                \Illuminate\Support\Facades\Log::info('QDN: Containment is off (QDN_REQUIRE_CONTAINMENT=false), moved to For Dept RCA: ' . implode(', ', $nos));
+            }, null, report: true);
+
+            return;
+        }
+
         rescue(function () {
             $nos = Qdn::query()->where('status', Qdn::STATUS_FOR_DEPT_RCA)
                 ->whereNull('containment_submitted_at')->pluck('qdn_no')->all();

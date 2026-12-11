@@ -209,7 +209,7 @@ class QdnCrossApprovalController extends Controller
                 'capa_submitted_at' => null,
                 'capa_round' => $round + 1,
                 // Containment comes first if this (older) QDN never had it.
-                'status' => $qdn->containment_submitted_at ? Qdn::STATUS_FOR_DEPT_RCA : Qdn::STATUS_FOR_CONTAINMENT,
+                'status' => ($qdn->containment_submitted_at || !Qdn::containmentRequired()) ? Qdn::STATUS_FOR_DEPT_RCA : Qdn::STATUS_FOR_CONTAINMENT,
             ]);
 
             return ['done' => true];
